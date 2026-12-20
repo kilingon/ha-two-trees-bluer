@@ -10,6 +10,8 @@ The Bluer v3 ships with Marlin and an MKS WiFi module. That module listens on a
 raw TCP socket (port 8080). This integration polls it over your LAN.
 
 > **Unofficial.** This project is not affiliated with Two Trees or Makerbase.
+> The Two Trees name and logo are trademarks of their respective owner and are
+> used here only to identify the supported printer.
 
 ## Features
 
