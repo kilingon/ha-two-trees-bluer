@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Bluer v3 yazıcınızı bağlayın",
+        "description": "Yazıcının IP adresini girin. Wi-Fi modülü varsayılan olarak 8080 portunu dinler.",
+        "data": {
+          "host": "IP adresi",
+          "port": "Port"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Yazıcıya ulaşılamadı. Yazıcının açık ve Wi-Fi'a bağlı olduğunu, adres ve portun doğru olduğunu kontrol edin.",
+      "unknown": "Beklenmeyen bir hata oluştu. Ayrıntılar için Home Assistant günlüğüne bakın."
+    },
+    "abort": {
+      "already_configured": "Bu yazıcı zaten yapılandırılmış."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "nozzle_temperature": { "name": "Nozul sıcaklığı" },
+      "nozzle_target": { "name": "Nozul hedef sıcaklığı" },
+      "bed_temperature": { "name": "Yatak sıcaklığı" },
+      "bed_target": { "name": "Yatak hedef sıcaklığı" },
+      "progress": { "name": "Baskı ilerlemesi" },
+      "elapsed": { "name": "Geçen baskı süresi" },
+      "state": {
+        "name": "Baskı durumu",
+        "state": {
+          "idle": "Boşta",
+          "printing": "Basıyor",
+          "paused": "Duraklatıldı"
+        }
+      },
+      "file_name": { "name": "Baskı dosyası" },
+      "wifi_signal": { "name": "Wi-Fi sinyali" },
+      "firmware": { "name": "Ekran yazılımı" }
+    }
+  }
+}

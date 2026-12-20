@@ -1,0 +1,113 @@
+# Two Trees Bluer v3 for Home Assistant
+
+[![Validate](https://github.com/kilingon/ha-two-trees-bluer/actions/workflows/validate.yaml/badge.svg)](https://github.com/kilingon/ha-two-trees-bluer/actions/workflows/validate.yaml)
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
+
+Monitor your **Two Trees Bluer v3** 3D printer in Home Assistant, locally and
+without a Raspberry Pi, OctoPrint or Klipper.
+
+The Bluer v3 ships with Marlin and an MKS WiFi module. That module listens on a
+raw TCP socket (port 8080). This integration polls it over your LAN.
+
+> **Unofficial.** This project is not affiliated with Two Trees or Makerbase.
+
+## Features
+
+- Nozzle and bed temperature, plus their target temperatures
+- Print progress, elapsed print time, and the name of the file being printed
+- Print state (idle / printing / paused)
+- Wi-Fi signal strength and display firmware name (diagnostic, disabled by default)
+- Fully local polling, no cloud
+- Config flow (set up from the UI), English and Turkish translations
+
+It is **read-only**: it only sends query commands and never moves or heats
+anything. Controls (pause, resume, cancel, set temperatures) and print
+events are planned.
+
+## Requirements
+
+- A Bluer v3 whose Wi-Fi module is connected to your network and reachable from
+  Home Assistant on TCP port 8080.
+- Home Assistant 2024.12 or newer.
+
+To check reachability, run the probe script from a computer on the same network:
+
+```
+python3 tools/probe.py <printer-ip>
+```
+
+It sends only read-only queries (`M115`, `M105`, `M27`, `M992`, `M994`) and
+prints the raw replies.
+
+## Installation
+
+### HACS (custom repository)
+
+1. In HACS, open the menu (⋮) and choose **Custom repositories**.
+2. Add `https://github.com/kilingon/ha-two-trees-bluer` with the
+   category **Integration**.
+3. Install **Two Trees Bluer v3** and restart Home Assistant.
+
+### Manual
+
+Copy `custom_components/two_trees_bluer` into your Home Assistant
+`config/custom_components/` folder and restart.
+
+## Setup
+
+1. **Settings → Devices & services → Add integration**
+2. Search for **Two Trees Bluer v3**
+3. Enter the printer's IP address (port defaults to 8080)
+
+Give the printer a fixed IP (DHCP reservation) so the address does not change.
+
+## Entities
+
+| Entity | Notes |
+| --- | --- |
+| Nozzle temperature / target | °C |
+| Bed temperature / target | °C |
+| Print progress | % |
+| Print time elapsed | Stored in seconds, shown in minutes |
+| Print state | `idle`, `printing`, `paused` |
+| Print file | File name of the current print |
+| Wi-Fi signal | dBm, diagnostic, disabled by default |
+| Display firmware | Diagnostic, disabled by default |
+
+## Known limitations
+
+- **Print state is inferred.** The replies verified so far carry no explicit
+  state, so it is derived from the loaded file, progress and the elapsed-time
+  counter. If the counter does not advance between two polls the print is
+  reported as `paused`. Behaviour while idle is not yet fully verified.
+- The MKS module accepts only a few simultaneous TCP clients. Each poll opens a
+  short connection every 15 seconds and closes it again.
+- The file size reported by the printer is unreliable and is not exposed.
+
+## Reporting problems
+
+Please open an issue and include:
+
+- Home Assistant version and the integration version
+- Output of `tools/probe.py` taken **while idle** and, if possible, **while printing**
+- Debug logs: add to `configuration.yaml`
+
+  ```yaml
+  logger:
+    logs:
+      custom_components.two_trees_bluer: debug
+  ```
+
+## Development
+
+```
+pip install -r requirements_test.txt
+pytest
+```
+
+The tests replay replies captured from a real printer against a fake TCP
+server and run the config flow and sensors inside a real Home Assistant core.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

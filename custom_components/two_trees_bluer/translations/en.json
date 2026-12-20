@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect your Bluer v3",
+        "description": "Enter the IP address of the printer. Its Wi-Fi module listens on port 8080 by default.",
+        "data": {
+          "host": "IP address",
+          "port": "Port"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the printer. Check that it is on, connected to Wi-Fi, and that the address and port are correct.",
+      "unknown": "Unexpected error. See the Home Assistant log for details."
+    },
+    "abort": {
+      "already_configured": "This printer is already configured."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "nozzle_temperature": { "name": "Nozzle temperature" },
+      "nozzle_target": { "name": "Nozzle target temperature" },
+      "bed_temperature": { "name": "Bed temperature" },
+      "bed_target": { "name": "Bed target temperature" },
+      "progress": { "name": "Print progress" },
+      "elapsed": { "name": "Print time elapsed" },
+      "state": {
+        "name": "Print state",
+        "state": {
+          "idle": "Idle",
+          "printing": "Printing",
+          "paused": "Paused"
+        }
+      },
+      "file_name": { "name": "Print file" },
+      "wifi_signal": { "name": "Wi-Fi signal" },
+      "firmware": { "name": "Display firmware" }
+    }
+  }
+}
