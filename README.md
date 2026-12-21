@@ -1,4 +1,4 @@
-# Two Trees Bluer v3 for Home Assistant
+# Two Trees Bluer V3-90P for Home Assistant
 
 [![Validate](https://github.com/kilingon/ha-two-trees-bluer/actions/workflows/validate.yaml/badge.svg)](https://github.com/kilingon/ha-two-trees-bluer/actions/workflows/validate.yaml)
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
