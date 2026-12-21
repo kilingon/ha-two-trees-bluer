@@ -63,6 +63,8 @@ class PrinterStatus:
     elapsed_seconds: int | None = None
     file_name: str | None = None
     state: str | None = None
+    # Not reported by the printer: filled in by the coordinator.
+    remaining_seconds: int | None = None
 
     @property
     def is_empty(self) -> bool:
@@ -131,6 +133,88 @@ def derive_state(status: PrinterStatus, previous_elapsed: int | None) -> str:
     if previous_elapsed is not None and status.elapsed_seconds == previous_elapsed:
         return STATE_PAUSED
     return STATE_PRINTING
+
+
+# Fields the printer reports. ``state`` and ``remaining_seconds`` are derived.
+CARRY_FIELDS: tuple[str, ...] = tuple(
+    f.name for f in fields(PrinterStatus) if f.name not in ("state", "remaining_seconds")
+)
+
+# A field missing from a reply keeps its last known value for this many polls
+# in a row. After that it is reported as unknown again, so a print that was
+# cancelled does not look like it is still running.
+MAX_CARRY_POLLS = 4
+
+
+def carry_forward(
+    new: PrinterStatus, previous: PrinterStatus | None, missing: dict[str, int]
+) -> set[str]:
+    """Fill fields missing from ``new`` with the last known value.
+
+    ``missing`` counts consecutive polls without a value per field and is
+    updated in place. Returns the names of the fields that were carried over.
+    """
+    carried: set[str] = set()
+    for name in CARRY_FIELDS:
+        if getattr(new, name) is not None:
+            missing[name] = 0
+            continue
+        last = getattr(previous, name) if previous is not None else None
+        if last is not None and missing.get(name, 0) < MAX_CARRY_POLLS:
+            setattr(new, name, last)
+            missing[name] = missing.get(name, 0) + 1
+            carried.add(name)
+    return carried
+
+
+# The remaining time is extrapolated from how long the last few percent took.
+# The printer's progress is not linear in time (it was ~5x slower per percent
+# at the start of a real print than at the end), so a long-run average is far
+# off; the recent pace is a much better guide. One percent alone is too noisy
+# because the printer reports whole percents and we poll every few seconds.
+RATE_WINDOW_PERCENT = 3
+
+
+class RemainingTimeEstimator:
+    """Estimate the time left from the pace of the most recent progress."""
+
+    def __init__(self, window_percent: int = RATE_WINDOW_PERCENT) -> None:
+        """Initialize the estimator."""
+        self._window = window_percent
+        # (elapsed seconds, progress) at the moment each new percent was first seen
+        self._samples: list[tuple[int, int]] = []
+
+    def reset(self) -> None:
+        """Forget the current print."""
+        self._samples.clear()
+
+    def update(self, progress: int | None, elapsed: int | None) -> int | None:
+        """Record a reading and return the estimated seconds left, if known."""
+        if progress is None or elapsed is None or elapsed <= 0:
+            return None
+
+        if self._samples and (
+            elapsed < self._samples[-1][0] or progress < self._samples[-1][1]
+        ):
+            self.reset()  # a new print started
+
+        if not self._samples or progress > self._samples[-1][1]:
+            self._samples.append((elapsed, progress))
+
+        end_elapsed, end_progress = self._samples[-1]
+        if end_progress >= 100:
+            return 0
+
+        reference = next(
+            (s for s in reversed(self._samples) if s[1] <= end_progress - self._window),
+            None,
+        )
+        if reference is None:
+            return None  # not enough movement yet
+
+        seconds_per_percent = (end_elapsed - reference[0]) / (end_progress - reference[1])
+        remaining = (100 - end_progress) * seconds_per_percent - (elapsed - end_elapsed)
+        return max(0, round(remaining))
 
 
 class BluerClient:

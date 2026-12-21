@@ -26,6 +26,7 @@
       "bed_target": { "name": "Bed target temperature" },
       "progress": { "name": "Print progress" },
       "elapsed": { "name": "Print time elapsed" },
+      "remaining_time": { "name": "Estimated time remaining" },
       "state": {
         "name": "Print state",
         "state": {

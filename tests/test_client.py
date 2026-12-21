@@ -128,3 +128,131 @@ def test_client_connection_refused():
     client = client_mod.BluerClient("127.0.0.1", 1, timeout=1)
     with pytest.raises(client_mod.BluerConnectionError):
         asyncio.run(client.async_get_status())
+
+
+# --- carry_forward ----------------------------------------------------------
+
+
+def test_carry_forward_keeps_last_value_for_a_while():
+    previous = client_mod.PrinterStatus(progress=40, elapsed_seconds=900, file_name="a.gcode")
+    missing: dict[str, int] = {}
+    last = previous
+    for poll in range(client_mod.MAX_CARRY_POLLS):
+        new = client_mod.PrinterStatus(nozzle_temp=240.0)
+        carried = client_mod.carry_forward(new, last, missing)
+        assert {"progress", "elapsed_seconds", "file_name"} <= carried, poll
+        assert new.progress == 40
+        last = new
+    # One more empty poll in a row: the value finally expires.
+    new = client_mod.PrinterStatus(nozzle_temp=240.0)
+    client_mod.carry_forward(new, last, missing)
+    assert new.progress is None
+    assert new.file_name is None
+
+
+def test_carry_forward_counter_resets_when_value_returns():
+    missing: dict[str, int] = {}
+    last = client_mod.PrinterStatus(progress=40)
+    new = client_mod.PrinterStatus()
+    client_mod.carry_forward(new, last, missing)
+    assert missing["progress"] == 1
+    fresh = client_mod.PrinterStatus(progress=41)
+    assert "progress" not in client_mod.carry_forward(fresh, new, missing)
+    assert missing["progress"] == 0
+
+
+def test_carry_forward_without_previous_status():
+    new = client_mod.PrinterStatus(progress=5)
+    assert client_mod.carry_forward(new, None, {}) == set()
+
+
+# --- RemainingTimeEstimator -------------------------------------------------
+
+
+def test_estimator_needs_some_movement_first():
+    est = client_mod.RemainingTimeEstimator(window_percent=3)
+    assert est.update(10, 600) is None
+    assert est.update(11, 660) is None
+    assert est.update(12, 720) is None
+    assert est.update(13, 780) is not None
+
+
+def test_estimator_uses_recent_pace_and_time_into_current_step():
+    est = client_mod.RemainingTimeEstimator(window_percent=3)
+    for percent, elapsed in ((10, 600), (11, 660), (12, 720), (13, 780)):
+        remaining = est.update(percent, elapsed)
+    assert remaining == 87 * 60  # 60 s per percent, 87 percent to go
+    # 30 s later, still at 13 percent: that time already counts.
+    assert est.update(13, 810) == 87 * 60 - 30
+
+
+def test_estimator_pace_follows_speed_changes():
+    est = client_mod.RemainingTimeEstimator(window_percent=3)
+    # slow start: 240 s per percent
+    for percent in range(10, 14):
+        est.update(percent, 600 + (percent - 10) * 240)
+    slow = est.update(13, 600 + 3 * 240)
+    # then 30 s per percent
+    elapsed = 600 + 3 * 240
+    for percent in range(14, 20):
+        elapsed += 30
+        fast = est.update(percent, elapsed)
+    assert fast < slow
+
+
+def test_estimator_resets_for_a_new_print():
+    est = client_mod.RemainingTimeEstimator(window_percent=3)
+    for percent, elapsed in ((50, 3000), (51, 3060), (52, 3120), (53, 3180)):
+        est.update(percent, elapsed)
+    assert est.update(2, 120) is None  # elapsed went backwards
+    assert est.update(3, 180) is None
+
+
+def test_estimator_ignores_missing_input():
+    est = client_mod.RemainingTimeEstimator()
+    assert est.update(None, 100) is None
+    assert est.update(10, None) is None
+    assert est.update(10, 0) is None
+
+
+def test_estimator_reports_zero_at_100_percent():
+    est = client_mod.RemainingTimeEstimator(window_percent=3)
+    for percent, elapsed in ((96, 900), (97, 930), (98, 960), (99, 990), (100, 1020)):
+        remaining = est.update(percent, elapsed)
+    assert remaining == 0
+
+
+def _replay(window):
+    import json
+
+    data = json.loads(
+        (pathlib.Path(__file__).parent / "fixtures" / "real_print.json").read_text()
+    )
+    est = client_mod.RemainingTimeEstimator(window)
+    for elapsed, progress in data["samples"]:
+        yield progress, data["total_seconds"] - elapsed, est.update(progress, elapsed)
+
+
+def test_estimator_against_a_real_print():
+    """Replay a recorded 2 h 25 min print (poll every 15 s).
+
+    The printer's progress is far from linear in time (it ran ~5x slower per
+    percent early on), and this is what the estimator really does on it:
+
+    * below ~40 %: unreliable, anywhere from -43 % to +345 % of the true value
+    * 40 % to 74 %: always a bit too short, between -35 % and +5 %
+    * above ~80 %: too short by several minutes (the last percents are slow)
+
+    Only the middle band is asserted; the other two are documented limits.
+    """
+    checked = 0
+    for progress, actual, estimate in _replay(3):
+        if 40 <= progress <= 74:
+            assert estimate is not None
+            error = (estimate - actual) / actual
+            assert -0.35 <= error <= 0.05, (progress, actual, estimate)
+            checked += 1
+    assert checked > 60
+    # Never negative, and exactly zero when the print is done.
+    estimates = [e for _, _, e in _replay(3) if e is not None]
+    assert min(estimates) == 0

@@ -26,6 +26,7 @@
       "bed_target": { "name": "Yatak hedef sıcaklığı" },
       "progress": { "name": "Baskı ilerlemesi" },
       "elapsed": { "name": "Geçen baskı süresi" },
+      "remaining_time": { "name": "Tahmini kalan süre" },
       "state": {
         "name": "Baskı durumu",
         "state": {

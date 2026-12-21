@@ -90,6 +90,15 @@ SENSORS: tuple[BluerSensorDescription, ...] = (
         value_fn=lambda s: s.elapsed_seconds,
     ),
     BluerSensorDescription(
+        key="remaining_time",
+        translation_key="remaining_time",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        suggested_unit_of_measurement=UnitOfTime.MINUTES,
+        suggested_display_precision=0,
+        value_fn=lambda s: s.remaining_seconds,
+    ),
+    BluerSensorDescription(
         key="state",
         translation_key="state",
         device_class=SensorDeviceClass.ENUM,

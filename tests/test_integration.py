@@ -125,3 +125,139 @@ async def test_sensors_report_printer_values(hass: HomeAssistant, fake_printer) 
     assert round(float(state_of("elapsed"))) == 41
 
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+# --- last known value, retry and remaining time -----------------------------
+
+from unittest.mock import AsyncMock, patch  # noqa: E402
+
+from custom_components.two_trees_bluer import coordinator as coordinator_mod  # noqa: E402
+from custom_components.two_trees_bluer.client import (  # noqa: E402
+    BluerConnectionError,
+    PrinterStatus,
+)
+
+GET_STATUS = "custom_components.two_trees_bluer.client.BluerClient.async_get_status"
+
+
+async def _setup(hass: HomeAssistant, port: int, monkeypatch):
+    monkeypatch.setattr(coordinator_mod, "RETRY_DELAY", 0)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=f"127.0.0.1:{port}",
+        data={CONF_HOST: "127.0.0.1", CONF_PORT: port},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+
+    def state_of(key: str) -> str:
+        entity_id = registry.async_get_entity_id(
+            "sensor", DOMAIN, f"{entry.entry_id}_{key}"
+        )
+        assert entity_id is not None, key
+        return hass.states.get(entity_id).state
+
+    return entry, entry.runtime_data, state_of
+
+
+def _status(progress, elapsed, **extra):
+    return PrinterStatus(
+        progress=progress,
+        elapsed_seconds=elapsed,
+        file_name="a.gcode",
+        nozzle_temp=240.0,
+        **extra,
+    )
+
+
+async def test_dropouts_keep_last_value_then_become_unavailable(
+    hass: HomeAssistant, fake_printer, monkeypatch
+) -> None:
+    """A few failed polls in a row keep the last data; a long outage does not."""
+    from custom_components.two_trees_bluer.const import MAX_STALE_POLLS
+
+    _, coordinator, state_of = await _setup(hass, fake_printer, monkeypatch)
+    assert state_of("state") == "printing"
+    assert state_of("progress") == "7"
+
+    failing = AsyncMock(side_effect=BluerConnectionError("dropped"))
+    with patch(GET_STATUS, failing):
+        for _ in range(MAX_STALE_POLLS):
+            await coordinator.async_refresh()
+            await hass.async_block_till_done()
+            assert state_of("state") == "printing"
+            assert state_of("progress") == "7"
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert state_of("state") == "unavailable"
+        assert state_of("progress") == "unavailable"
+
+    # The printer comes back.
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert state_of("state") == "printing"
+
+
+async def test_single_failed_attempt_is_retried(
+    hass: HomeAssistant, fake_printer, monkeypatch
+) -> None:
+    """One bad attempt followed by a good one never shows up in Home Assistant."""
+    _, coordinator, state_of = await _setup(hass, fake_printer, monkeypatch)
+    flaky = AsyncMock(
+        side_effect=[BluerConnectionError("blip"), _status(9, 2600)]
+    )
+    with patch(GET_STATUS, flaky):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    assert flaky.await_count == 2
+    assert state_of("progress") == "9"
+    assert state_of("state") == "printing"
+
+
+async def test_partial_reply_does_not_flip_to_idle(
+    hass: HomeAssistant, fake_printer, monkeypatch
+) -> None:
+    """A reply without progress, time and file keeps the last values."""
+    _, coordinator, state_of = await _setup(hass, fake_printer, monkeypatch)
+    partial = AsyncMock(return_value=PrinterStatus(nozzle_temp=239.0))
+    with patch(GET_STATUS, partial):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    assert state_of("state") == "printing"
+    assert state_of("progress") == "7"
+    assert state_of("file_name") == "TWOTB_Exquisite_Blad-Bojo.gcode"
+    assert float(state_of("nozzle_temperature")) == 239.0
+
+
+async def test_remaining_time_sensor(
+    hass: HomeAssistant, fake_printer, monkeypatch
+) -> None:
+    """The sensor is unknown at first, then follows the recent pace."""
+    _, coordinator, state_of = await _setup(hass, fake_printer, monkeypatch)
+    assert state_of("remaining_time") == "unknown"  # no movement yet
+
+    # 60 s per percent from 8 % on.
+    readings = [_status(p, 2449 + (p - 7) * 60) for p in (8, 9, 10, 11)]
+    with patch(GET_STATUS, AsyncMock(side_effect=readings)):
+        for _ in readings:
+            await coordinator.async_refresh()
+            await hass.async_block_till_done()
+    assert coordinator.data.remaining_seconds == 89 * 60
+    assert float(state_of("remaining_time")) == 89.0  # minutes
+
+
+async def test_remaining_time_is_unknown_when_idle(
+    hass: HomeAssistant, fake_printer, monkeypatch
+) -> None:
+    """With no print loaded there is nothing to estimate."""
+    _, coordinator, state_of = await _setup(hass, fake_printer, monkeypatch)
+    idle = AsyncMock(return_value=PrinterStatus(nozzle_temp=25.0, progress=0, elapsed_seconds=0))
+    with patch(GET_STATUS, idle):
+        # progress/elapsed carried from the print for a few polls, so exhaust them
+        for _ in range(6):
+            await coordinator.async_refresh()
+            await hass.async_block_till_done()
+    assert state_of("state") == "idle"
+    assert state_of("remaining_time") == "unknown"

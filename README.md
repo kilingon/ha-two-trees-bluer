@@ -17,6 +17,9 @@ raw TCP socket (port 8080). This integration polls it over your LAN.
 
 - Nozzle and bed temperature, plus their target temperatures
 - Print progress, elapsed print time, and the name of the file being printed
+- Estimated time remaining, extrapolated from how long the last 3 % of progress took
+- Keeps the last known value through short Wi-Fi dropouts (retries once, then
+  tolerates up to 4 failed polls in a row, about a minute)
 - Print state (idle / printing / paused)
 - Wi-Fi signal strength and display firmware name (diagnostic, disabled by default)
 - Fully local polling, no cloud
@@ -71,6 +74,7 @@ Give the printer a fixed IP (DHCP reservation) so the address does not change.
 | Bed temperature / target | °C |
 | Print progress | % |
 | Print time elapsed | Stored in seconds, shown in minutes |
+| Estimated time remaining | Stored in seconds, shown in minutes. Unknown until progress has moved 3 % and when no print is running |
 | Print state | `idle`, `printing`, `paused` |
 | Print file | File name of the current print |
 | Wi-Fi signal | dBm, diagnostic, disabled by default |
@@ -82,6 +86,13 @@ Give the printer a fixed IP (DHCP reservation) so the address does not change.
   state, so it is derived from the loaded file, progress and the elapsed-time
   counter. If the counter does not advance between two polls the print is
   reported as `paused`. Behaviour while idle is not yet fully verified.
+- **The remaining-time estimate is rough.** The printer's progress is not linear
+  in time. On one recorded 2 h 25 min print it ran about five times slower per
+  percent at the start than at the end. Replaying that print, the estimate was
+  unreliable below roughly 40 % (from far too short to several times too long),
+  too short by 6 to 33 % between 40 % and 75 %, and several minutes too short
+  over the last 20 %. It is a guide, not a countdown. Treat it with care before
+  using it in automations.
 - The MKS module accepts only a few simultaneous TCP clients. Each poll opens a
   short connection every 15 seconds and closes it again.
 - The file size reported by the printer is unreliable and is not exposed.
