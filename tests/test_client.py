@@ -256,3 +256,53 @@ def test_estimator_against_a_real_print():
     # Never negative, and exactly zero when the print is done.
     estimates = [e for _, _, e in _replay(3) if e is not None]
     assert min(estimates) == 0
+
+
+# --- detect_event / is_heating ---------------------------------------------
+
+
+def _with_state(state, progress=50):
+    return client_mod.PrinterStatus(state=state, progress=progress)
+
+
+@pytest.mark.parametrize(
+    ("previous", "state", "progress", "expected"),
+    [
+        ("idle", "printing", 1, "started"),
+        ("printing", "paused", 30, "paused"),
+        ("paused", "printing", 30, "resumed"),
+        ("printing", "idle", 100, "finished"),
+        ("paused", "idle", 100, "finished"),
+        ("printing", "idle", 40, "stopped"),
+        ("paused", "idle", 40, "stopped"),
+        ("printing", "idle", None, "stopped"),
+        # no change, or a transition we cannot interpret
+        ("printing", "printing", 30, None),
+        ("idle", "idle", 0, None),
+        ("idle", "paused", 30, None),
+        # previous state unknown (first poll, or after a long outage)
+        (None, "printing", 30, None),
+        (None, "idle", 100, None),
+    ],
+)
+def test_detect_event(previous, state, progress, expected):
+    status = _with_state(state, progress)
+    assert client_mod.detect_event(previous, status) == expected
+
+
+def test_detect_event_without_state():
+    assert client_mod.detect_event("printing", client_mod.PrinterStatus()) is None
+
+
+def test_is_heating():
+    heat = client_mod.is_heating
+    P = client_mod.PrinterStatus
+    assert heat(P(nozzle_temp=100, nozzle_target=240, bed_temp=60, bed_target=60)) is True
+    assert heat(P(nozzle_temp=240, nozzle_target=240, bed_temp=60, bed_target=60)) is False
+    # within tolerance of the target (real print: 239 / 240)
+    assert heat(P(nozzle_temp=239, nozzle_target=240, bed_temp=99, bed_target=100)) is False
+    # cooling down or off: target 0 is never "heating"
+    assert heat(P(nozzle_temp=180, nozzle_target=0, bed_temp=50, bed_target=0)) is False
+    # only the bed is reported
+    assert heat(P(bed_temp=30, bed_target=60)) is True
+    assert heat(P()) is None

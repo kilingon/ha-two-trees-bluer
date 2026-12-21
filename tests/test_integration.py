@@ -261,3 +261,85 @@ async def test_remaining_time_is_unknown_when_idle(
             await hass.async_block_till_done()
     assert state_of("state") == "idle"
     assert state_of("remaining_time") == "unknown"
+
+
+# --- events and binary sensors ----------------------------------------------
+
+
+def _entity_id(hass, entry, platform, key):
+    return er.async_get(hass).async_get_entity_id(
+        platform, DOMAIN, f"{entry.entry_id}_{key}"
+    )
+
+
+async def _refresh(hass, coordinator, *statuses):
+    with patch(GET_STATUS, AsyncMock(side_effect=list(statuses))):
+        for _ in statuses:
+            await coordinator.async_refresh()
+            await hass.async_block_till_done()
+
+
+async def test_print_events_fire_once_per_transition(
+    hass: HomeAssistant, fake_printer, monkeypatch
+) -> None:
+    """Pause, resume, finish and start each fire exactly one event."""
+    entry, coordinator, _ = await _setup(hass, fake_printer, monkeypatch)
+    event_id = _entity_id(hass, entry, "event", "print_event")
+    assert event_id is not None
+
+    # Nothing fires for the print that was already running at startup.
+    assert hass.states.get(event_id).state == "unknown"
+
+    def last():
+        return hass.states.get(event_id).attributes.get("event_type")
+
+    # elapsed 2449 -> same value again means the timer stalled: paused
+    await _refresh(hass, coordinator, _status(8, 2449))
+    assert last() == "paused"
+    paused_at = hass.states.get(event_id).state
+
+    # An unchanged poll (also a stale one) must not fire it again.
+    await _refresh(hass, coordinator, _status(8, 2449))
+    assert hass.states.get(event_id).state == paused_at
+
+    await _refresh(hass, coordinator, _status(9, 2509))
+    assert last() == "resumed"
+
+    await _refresh(hass, coordinator, _status(100, 8721))
+    assert last() == "finished"
+    assert hass.states.get(event_id).attributes["file_name"] == "a.gcode"
+    assert hass.states.get(event_id).attributes["progress"] == 100
+
+    await _refresh(hass, coordinator, _status(1, 30))
+    assert last() == "started"
+
+
+async def test_cancelled_print_fires_stopped(
+    hass: HomeAssistant, fake_printer, monkeypatch
+) -> None:
+    """Going idle before 100 % is reported as stopped."""
+    entry, coordinator, _ = await _setup(hass, fake_printer, monkeypatch)
+    event_id = _entity_id(hass, entry, "event", "print_event")
+    idle = PrinterStatus(nozzle_temp=25.0, progress=0, elapsed_seconds=0)
+    await _refresh(hass, coordinator, idle)
+    assert hass.states.get(event_id).attributes["event_type"] == "stopped"
+
+
+async def test_binary_sensors(hass: HomeAssistant, fake_printer, monkeypatch) -> None:
+    """Printing follows the print state; heating follows the target gap."""
+    entry, coordinator, _ = await _setup(hass, fake_printer, monkeypatch)
+    printing = _entity_id(hass, entry, "binary_sensor", "printing")
+    heating = _entity_id(hass, entry, "binary_sensor", "heating")
+
+    # fake printer: printing, nozzle 240/240 and bed 100/100
+    assert hass.states.get(printing).state == "on"
+    assert hass.states.get(heating).state == "off"
+
+    warming = _status(8, 2509, nozzle_target=240.0, bed_temp=40.0, bed_target=100.0)
+    warming.nozzle_temp = 120.0
+    await _refresh(hass, coordinator, warming)
+    assert hass.states.get(heating).state == "on"
+
+    # paused is not running
+    await _refresh(hass, coordinator, _status(8, 2509, nozzle_target=240.0))
+    assert hass.states.get(printing).state == "off"

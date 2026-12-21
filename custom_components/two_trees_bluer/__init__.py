@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from .client import BluerClient
 from .coordinator import BluerConfigEntry, BluerCoordinator
 
-PLATFORMS: list[Platform] = [Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.EVENT, Platform.SENSOR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: BluerConfigEntry) -> bool:

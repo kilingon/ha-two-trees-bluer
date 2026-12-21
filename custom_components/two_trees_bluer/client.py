@@ -135,6 +135,60 @@ def derive_state(status: PrinterStatus, previous_elapsed: int | None) -> str:
     return STATE_PRINTING
 
 
+EVENT_STARTED = "started"
+EVENT_PAUSED = "paused"
+EVENT_RESUMED = "resumed"
+EVENT_FINISHED = "finished"
+EVENT_STOPPED = "stopped"
+EVENT_TYPES: list[str] = [
+    EVENT_STARTED,
+    EVENT_PAUSED,
+    EVENT_RESUMED,
+    EVENT_FINISHED,
+    EVENT_STOPPED,
+]
+
+
+def detect_event(previous_state: str | None, status: PrinterStatus) -> str | None:
+    """Return the event a change of print state amounts to, if any.
+
+    ``stopped`` covers a print that ended before reaching 100 %: the printer
+    gives no way to tell a cancel from a failure. Nothing is reported when the
+    previous state is unknown (first poll, or after a long outage), because the
+    transition itself was not seen.
+    """
+    state = status.state
+    if previous_state is None or state is None or state == previous_state:
+        return None
+    if previous_state == STATE_IDLE and state == STATE_PRINTING:
+        return EVENT_STARTED
+    if previous_state == STATE_PRINTING and state == STATE_PAUSED:
+        return EVENT_PAUSED
+    if previous_state == STATE_PAUSED and state == STATE_PRINTING:
+        return EVENT_RESUMED
+    if previous_state in (STATE_PRINTING, STATE_PAUSED) and state == STATE_IDLE:
+        if status.progress is not None and status.progress >= 100:
+            return EVENT_FINISHED
+        return EVENT_STOPPED
+    return None
+
+
+# A heater counts as "heating" while it is this far (°C) below its target.
+HEATING_TOLERANCE = 3.0
+
+
+def is_heating(status: PrinterStatus) -> bool | None:
+    """Return whether a heater is still warming up, or None if unknown."""
+    pairs = (
+        (status.nozzle_temp, status.nozzle_target),
+        (status.bed_temp, status.bed_target),
+    )
+    known = [(t, g) for t, g in pairs if t is not None and g is not None]
+    if not known:
+        return None
+    return any(g > 0 and t < g - HEATING_TOLERANCE for t, g in known)
+
+
 # Fields the printer reports. ``state`` and ``remaining_seconds`` are derived.
 CARRY_FIELDS: tuple[str, ...] = tuple(
     f.name for f in fields(PrinterStatus) if f.name not in ("state", "remaining_seconds")

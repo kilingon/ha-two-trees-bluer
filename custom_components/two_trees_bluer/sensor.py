@@ -19,14 +19,12 @@ from homeassistant.const import (
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .client import STATE_IDLE, STATE_PAUSED, STATE_PRINTING, PrinterStatus
-from .const import DOMAIN
 from .coordinator import BluerConfigEntry, BluerCoordinator
+from .entity import BluerEntity
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -140,26 +138,17 @@ async def async_setup_entry(
     async_add_entities(BluerSensor(coordinator, desc) for desc in SENSORS)
 
 
-class BluerSensor(CoordinatorEntity[BluerCoordinator], SensorEntity):
+class BluerSensor(BluerEntity, SensorEntity):
     """A sensor reading one value from the printer status."""
 
-    _attr_has_entity_name = True
     entity_description: BluerSensorDescription
 
     def __init__(
         self, coordinator: BluerCoordinator, description: BluerSensorDescription
     ) -> None:
         """Initialize the sensor."""
-        super().__init__(coordinator)
+        super().__init__(coordinator, description.key)
         self.entity_description = description
-        entry_id = coordinator.config_entry.entry_id
-        self._attr_unique_id = f"{entry_id}_{description.key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry_id)},
-            name="Two Trees Bluer v3",
-            manufacturer="Two Trees",
-            model="Bluer v3",
-        )
 
     @property
     def native_value(self) -> StateType:

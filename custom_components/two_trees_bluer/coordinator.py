@@ -19,6 +19,7 @@ from .client import (
     RemainingTimeEstimator,
     carry_forward,
     derive_state,
+    detect_event,
 )
 from .const import DOMAIN, MAX_STALE_POLLS, RETRY_DELAY, SCAN_INTERVAL_SECONDS
 
@@ -49,6 +50,10 @@ class BluerCoordinator(DataUpdateCoordinator[PrinterStatus]):
         self._missing: dict[str, int] = {}
         self._failed_polls = 0
         self._estimator = RemainingTimeEstimator()
+        # Bumped on every print event so entities can tell a new event from a
+        # repeated update of the same data.
+        self.event_id = 0
+        self.last_event: tuple[str, dict[str, object]] | None = None
 
     def _reset_tracking(self) -> None:
         """Forget everything learned about the current print."""
@@ -94,6 +99,18 @@ class BluerCoordinator(DataUpdateCoordinator[PrinterStatus]):
         )
         if elapsed_is_fresh:
             self._last_elapsed = status.elapsed_seconds
+
+        previous_state = self._last_status.state if self._last_status else None
+        if (event := detect_event(previous_state, status)) is not None:
+            self.event_id += 1
+            self.last_event = (
+                event,
+                {
+                    "file_name": status.file_name,
+                    "progress": status.progress,
+                    "elapsed_seconds": status.elapsed_seconds,
+                },
+            )
 
         if status.state in (STATE_PRINTING, STATE_PAUSED):
             status.remaining_seconds = self._estimator.update(

@@ -19,6 +19,26 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "printing": { "name": "Basıyor" },
+      "heating": { "name": "Isınıyor" }
+    },
+    "event": {
+      "print_event": {
+        "name": "Baskı olayı",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "started": "Başladı",
+              "paused": "Duraklatıldı",
+              "resumed": "Devam etti",
+              "finished": "Bitti",
+              "stopped": "Durduruldu"
+            }
+          }
+        }
+      }
+    },
     "sensor": {
       "nozzle_temperature": { "name": "Nozul sıcaklığı" },
       "nozzle_target": { "name": "Nozul hedef sıcaklığı" },

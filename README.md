@@ -21,6 +21,9 @@ raw TCP socket (port 8080). This integration polls it over your LAN.
 - Keeps the last known value through short Wi-Fi dropouts (retries once, then
   tolerates up to 4 failed polls in a row, about a minute)
 - Print state (idle / printing / paused)
+- A **print event** entity that fires when a print starts, pauses, resumes,
+  finishes or stops, for use in automations
+- `Printing` and `Heating up` binary sensors
 - Wi-Fi signal strength and display firmware name (diagnostic, disabled by default)
 - Fully local polling, no cloud
 - Config flow (set up from the UI), English and Turkish translations
@@ -77,11 +80,38 @@ Give the printer a fixed IP (DHCP reservation) so the address does not change.
 | Estimated time remaining | Stored in seconds, shown in minutes. Unknown until progress has moved 3 % and when no print is running |
 | Print state | `idle`, `printing`, `paused` |
 | Print file | File name of the current print |
+| Print event | Event entity: `started`, `paused`, `resumed`, `finished`, `stopped`. Attributes: `file_name`, `progress`, `elapsed_seconds` |
+| Printing | On while printing, off when idle or paused |
+| Heating up | On while the nozzle or bed is more than 3 °C below a target that is set |
 | Wi-Fi signal | dBm, diagnostic, disabled by default |
 | Display firmware | Diagnostic, disabled by default |
 
+## Automations
+
+Notify when a print finishes (adjust the entity id to yours, and the notify
+action to the service you use):
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.two_trees_bluer_v3_print_event
+    attribute: event_type
+    to: finished
+actions:
+  - action: notify.notify
+    data:
+      message: "The print on the Bluer v3 has finished."
+```
+
+Use `to: stopped` to be told when a print ends early. The printer gives no way to
+tell a cancelled print from a failed one, so both are reported as `stopped`.
+
 ## Known limitations
 
+- **Events are only fired for changes Home Assistant sees.** Nothing fires for a
+  print that was already running when Home Assistant started, or for one that
+  started and ended while the printer was unreachable for more than about a
+  minute.
 - **Print state is inferred.** The replies verified so far carry no explicit
   state, so it is derived from the loaded file, progress and the elapsed-time
   counter. If the counter does not advance between two polls the print is

@@ -19,6 +19,26 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "printing": { "name": "Printing" },
+      "heating": { "name": "Heating up" }
+    },
+    "event": {
+      "print_event": {
+        "name": "Print event",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "started": "Started",
+              "paused": "Paused",
+              "resumed": "Resumed",
+              "finished": "Finished",
+              "stopped": "Stopped"
+            }
+          }
+        }
+      }
+    },
     "sensor": {
       "nozzle_temperature": { "name": "Nozzle temperature" },
       "nozzle_target": { "name": "Nozzle target temperature" },
