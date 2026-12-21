@@ -1,6 +1,7 @@
 {
   "domain": "two_trees_bluer",
   "name": "Two Trees Bluer v3",
+  "categories": ["computers_network.printers"],
   "codeowners": ["@kilingon"],
   "config_flow": true,
   "documentation": "https://github.com/kilingon/ha-two-trees-bluer",
