@@ -3,6 +3,10 @@
 [![Validate](https://github.com/kilingon/ha-two-trees-bluer/actions/workflows/validate.yaml/badge.svg)](https://github.com/kilingon/ha-two-trees-bluer/actions/workflows/validate.yaml)
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
 
+<p align="center">
+  <img src="docs/bluer-v3.jpg" alt="Two Trees Bluer V3 3D printer" width="260">
+</p>
+
 Monitor your **Two Trees Bluer v3** 3D printer in Home Assistant, locally and
 without a Raspberry Pi, OctoPrint or Klipper.
 
