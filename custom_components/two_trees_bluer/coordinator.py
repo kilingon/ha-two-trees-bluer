@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .client import (
+    STATE_IDLE,
     STATE_PAUSED,
     STATE_PRINTING,
     BluerClient,
@@ -47,6 +48,7 @@ class BluerCoordinator(DataUpdateCoordinator[PrinterStatus]):
         self.client = client
         self._last_status: PrinterStatus | None = None
         self._last_elapsed: int | None = None
+        self._last_print_progress: int | None = None
         self._missing: dict[str, int] = {}
         self._failed_polls = 0
         self._estimator = RemainingTimeEstimator()
@@ -60,6 +62,7 @@ class BluerCoordinator(DataUpdateCoordinator[PrinterStatus]):
         self._last_status = None
         self._last_elapsed = None
         self._missing.clear()
+        self._last_print_progress = None
         self._failed_polls = 0
         self._estimator.reset()
 
@@ -101,7 +104,11 @@ class BluerCoordinator(DataUpdateCoordinator[PrinterStatus]):
             self._last_elapsed = status.elapsed_seconds
 
         previous_state = self._last_status.state if self._last_status else None
-        if (event := detect_event(previous_state, status)) is not None:
+        if (
+            event := detect_event(
+                previous_state, status, self._last_print_progress
+            )
+        ) is not None:
             self.event_id += 1
             self.last_event = (
                 event,
@@ -113,11 +120,14 @@ class BluerCoordinator(DataUpdateCoordinator[PrinterStatus]):
             )
 
         if status.state in (STATE_PRINTING, STATE_PAUSED):
+            self._last_print_progress = status.progress
             status.remaining_seconds = self._estimator.update(
                 status.progress, status.elapsed_seconds
             )
         else:
             self._estimator.reset()
+            if event is not None or previous_state in (None, STATE_IDLE):
+                self._last_print_progress = None
 
         self._last_status = status
         return status

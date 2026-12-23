@@ -47,7 +47,7 @@ To check reachability, run the probe script from a computer on the same network:
 python3 tools/probe.py <printer-ip>
 ```
 
-It sends only read-only queries (`M115`, `M105`, `M27`, `M992`, `M994`) and
+It sends only read-only queries (`M115`, `M105`, `M27`, `M992`, `M994`, `M997`) and
 prints the raw replies.
 
 ## Installation
@@ -116,10 +116,13 @@ tell a cancelled print from a failed one, so both are reported as `stopped`.
   print that was already running when Home Assistant started, or for one that
   started and ended while the printer was unreachable for more than about a
   minute.
-- **Print state is inferred.** The replies verified so far carry no explicit
-  state, so it is derived from the loaded file, progress and the elapsed-time
-  counter. If the counter does not advance between two polls the print is
-  reported as `paused`. Behaviour while idle is not yet fully verified.
+- **Print state comes from the printer's own `M997` reply** (`IDLE`, `PRINTING`,
+  `PAUSE`). `M997` was verified on an idle printer only; `PRINTING` and `PAUSE`
+  come from the MKS protocol documentation. If a printer does not answer it, the
+  state is inferred from the loaded file, progress and the elapsed-time counter
+  (a stalled counter means `paused`).
+- A print that was at 99 % or more when it ends is reported as `finished`, even
+  if the printer already reset its progress to 0.
 - **The remaining-time estimate is rough.** The printer's progress is not linear
   in time. On one recorded 2 h 25 min print it ran about five times slower per
   percent at the start than at the end. Replaying that print, the estimate was

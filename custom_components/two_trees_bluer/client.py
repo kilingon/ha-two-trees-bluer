@@ -30,6 +30,7 @@ QUERY_COMMANDS: tuple[tuple[str, str], ...] = (
     ("M27", "M27"),
     ("M992", "M992"),
     ("M994", "M994"),
+    ("M997", "M997"),
 )
 
 STATE_IDLE = "idle"
@@ -44,6 +45,13 @@ _FIRMWARE_RE = re.compile(r"FIRMWARE_NAME:\s*(\S+)")
 _PROGRESS_RE = re.compile(r"^M27\s+(\d+)")
 _ELAPSED_RE = re.compile(r"^M992\s+(\d+):(\d{2}):(\d{2})")
 _FILE_RE = re.compile(r"^M994\s*(.*)$")
+_STATE_RE = re.compile(r"^M997\s+(IDLE|PRINTING|PAUSE)\b")
+# Printer-reported states (M997) mapped to ours.
+REPORTED_STATES: dict[str, str] = {
+    "IDLE": STATE_IDLE,
+    "PRINTING": STATE_PRINTING,
+    "PAUSE": STATE_PAUSED,
+}
 
 
 class BluerConnectionError(Exception):
@@ -63,6 +71,7 @@ class PrinterStatus:
     progress: int | None = None
     elapsed_seconds: int | None = None
     file_name: str | None = None
+    reported_state: str | None = None
     state: str | None = None
     # Not reported by the printer: filled in by the coordinator.
     remaining_seconds: int | None = None
@@ -106,6 +115,9 @@ def parse_status(text: str) -> PrinterStatus:
             hours, minutes, seconds = (int(part) for part in match.groups())
             status.elapsed_seconds = hours * 3600 + minutes * 60 + seconds
 
+        if (match := _STATE_RE.match(line)) is not None:
+            status.reported_state = REPORTED_STATES[match.group(1)]
+
         if (match := _FILE_RE.match(line)) is not None:
             # "M994 1:/NAME.gcode;<size>" - the size field is unreliable.
             path = match.group(1).rsplit(";", 1)[0]
@@ -118,11 +130,13 @@ def parse_status(text: str) -> PrinterStatus:
 def derive_state(status: PrinterStatus, previous_elapsed: int | None) -> str:
     """Infer idle / printing / paused.
 
-    The protocol replies we have verified do not include an explicit state, so
-    this is a heuristic: a print is running when a file is loaded, progress is
+    When the printer answers M997 its own state is used. Otherwise (older
+    firmware, or no reply) this falls back to a heuristic: a print is running when a file is loaded, progress is
     below 100 % and the elapsed timer is non-zero. If the elapsed timer did not
     advance since the previous poll, the print is treated as paused.
     """
+    if status.reported_state is not None:
+        return status.reported_state
     if (
         status.progress is None
         or status.elapsed_seconds is None
@@ -135,6 +149,9 @@ def derive_state(status: PrinterStatus, previous_elapsed: int | None) -> str:
         return STATE_PAUSED
     return STATE_PRINTING
 
+
+# A print last seen at this progress or more is treated as finished, not stopped.
+FINISHED_PROGRESS = 99
 
 EVENT_STARTED = "started"
 EVENT_PAUSED = "paused"
@@ -150,13 +167,19 @@ EVENT_TYPES: list[str] = [
 ]
 
 
-def detect_event(previous_state: str | None, status: PrinterStatus) -> str | None:
+def detect_event(
+    previous_state: str | None,
+    status: PrinterStatus,
+    last_progress: int | None = None,
+) -> str | None:
     """Return the event a change of print state amounts to, if any.
 
     ``stopped`` covers a print that ended before reaching 100 %: the printer
     gives no way to tell a cancel from a failure. Nothing is reported when the
     previous state is unknown (first poll, or after a long outage), because the
-    transition itself was not seen.
+    transition itself was not seen. ``last_progress`` is the progress seen while
+    the print was running: the printer may reset M27 to 0 before we poll, so a
+    print that was at 99 % or more counts as finished.
     """
     state = status.state
     if previous_state is None or state is None or state == previous_state:
@@ -169,6 +192,8 @@ def detect_event(previous_state: str | None, status: PrinterStatus) -> str | Non
         return EVENT_RESUMED
     if previous_state in (STATE_PRINTING, STATE_PAUSED) and state == STATE_IDLE:
         if status.progress is not None and status.progress >= 100:
+            return EVENT_FINISHED
+        if last_progress is not None and last_progress >= FINISHED_PROGRESS:
             return EVENT_FINISHED
         return EVENT_STOPPED
     return None
@@ -192,7 +217,7 @@ def is_heating(status: PrinterStatus) -> bool | None:
 
 # Fields the printer reports. ``state`` and ``remaining_seconds`` are derived.
 CARRY_FIELDS: tuple[str, ...] = tuple(
-    f.name for f in fields(PrinterStatus) if f.name not in ("state", "remaining_seconds")
+    f.name for f in fields(PrinterStatus) if f.name not in ("state", "reported_state", "remaining_seconds")
 )
 
 # A field missing from a reply keeps its last known value for this many polls

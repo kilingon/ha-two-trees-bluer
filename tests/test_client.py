@@ -398,3 +398,46 @@ async def test_unconfirmed_target_raises():
     with pytest.raises(client_mod.BluerCommandError):
         await client.async_set_target("bed", 40)
     server.close()
+
+
+# --- M997 reported state ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ("WIFI:-57\r\nok\r\nM997 IDLE\r\nT:33 /0 B:26 /0\r\n", "idle"),  # real reply
+        ("ok\r\nM997 PRINTING\r\n", "printing"),
+        ("ok\r\nM997 PAUSE\r\n", "paused"),
+        ("ok\r\nM997 NOT CONNECTED\r\n", None),
+        ("ok\r\n", None),
+    ],
+)
+def test_parse_reported_state(reply, expected):
+    assert client_mod.parse_status(reply).reported_state == expected
+
+
+def test_reported_state_wins_over_heuristic():
+    # Looks like a running print to the heuristic, but the printer says PAUSE.
+    status = client_mod.PrinterStatus(
+        progress=40, elapsed_seconds=500, file_name="X.gcode", reported_state="paused"
+    )
+    assert client_mod.derive_state(status, None) == "paused"
+    status.reported_state = "idle"
+    assert client_mod.derive_state(status, None) == "idle"
+
+
+def test_reported_state_is_never_carried_forward():
+    previous = client_mod.PrinterStatus(reported_state="printing", progress=5)
+    new = client_mod.PrinterStatus(progress=6)
+    client_mod.carry_forward(new, previous, {})
+    assert new.reported_state is None
+
+
+def test_finished_when_progress_was_reset_before_we_polled():
+    # M27 already back to 0 at the first idle poll, but the print was at 99+ %.
+    idle = client_mod.PrinterStatus(progress=0, reported_state="idle", state="idle")
+    assert client_mod.detect_event("printing", idle, last_progress=100) == "finished"
+    assert client_mod.detect_event("printing", idle, last_progress=99) == "finished"
+    assert client_mod.detect_event("printing", idle, last_progress=60) == "stopped"
+    assert client_mod.detect_event("printing", idle, last_progress=None) == "stopped"

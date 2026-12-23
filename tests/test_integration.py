@@ -386,3 +386,22 @@ async def test_number_entities_set_targets(hass: HomeAssistant, monkeypatch) -> 
         )
     assert bed["v"] == 55
     server.close()
+
+
+async def test_reported_state_drives_events(hass: HomeAssistant, fake_printer, monkeypatch) -> None:
+    """With M997 available the printer's own state is used, and a print that was
+    nearly done is reported as finished even if M27 was reset to 0 already."""
+    entry, coordinator, state_of = await _setup(hass, fake_printer, monkeypatch)
+    event_entity = _entity_id(hass, entry, "event", "print_event")
+
+    def reported(state, progress, elapsed):
+        s = _status(progress, elapsed)
+        s.reported_state = state
+        return s
+
+    await _refresh(hass, coordinator, reported("idle", 0, 0), reported("printing", 50, 3000))
+    assert state_of("state") == "printing"
+    await _refresh(hass, coordinator, reported("printing", 99, 8700))
+    await _refresh(hass, coordinator, reported("idle", 0, 0))
+    assert state_of("state") == "idle"
+    assert hass.states.get(event_entity).attributes["event_type"] == "finished"
