@@ -198,6 +198,7 @@ CARRY_FIELDS: tuple[str, ...] = tuple(
 # in a row. After that it is reported as unknown again, so a print that was
 # cancelled does not look like it is still running.
 MAX_CARRY_POLLS = 4
+IDLE_NO_CARRY = frozenset({"elapsed_seconds", "file_name"})
 
 
 def carry_forward(
@@ -209,7 +210,13 @@ def carry_forward(
     updated in place. Returns the names of the fields that were carried over.
     """
     carried: set[str] = set()
+    # An idle printer answers M27 with 0 and leaves M992/M994 empty. That is a
+    # real answer, not a dropout, so the old file and elapsed time must not be
+    # carried over (it would make a finished print look like a new one).
+    idle_reply = new.progress == 0
     for name in CARRY_FIELDS:
+        if idle_reply and name in IDLE_NO_CARRY:
+            continue
         if getattr(new, name) is not None:
             missing[name] = 0
             continue

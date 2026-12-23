@@ -306,3 +306,23 @@ def test_is_heating():
     # only the bed is reported
     assert heat(P(bed_temp=30, bed_target=60)) is True
     assert heat(P()) is None
+
+
+IDLE_REPLY = "ok\r\nM27 0\r\n"  # real reply captured from an idle printer
+
+
+def test_idle_reply_is_idle():
+    status = client_mod.parse_status(IDLE_REPLY)
+    assert (status.progress, status.elapsed_seconds, status.file_name) == (0, None, None)
+    assert client_mod.derive_state(status, None) == "idle"
+
+
+def test_idle_after_finished_print_does_not_look_like_printing():
+    previous = client_mod.PrinterStatus(progress=100, elapsed_seconds=8721, file_name="X.gcode")
+    missing: dict[str, int] = {}
+    for _ in range(6):
+        status = client_mod.parse_status(IDLE_REPLY)
+        carried = client_mod.carry_forward(status, previous, missing)
+        assert not carried
+        assert client_mod.derive_state(status, previous.elapsed_seconds) == "idle"
+        previous = status
