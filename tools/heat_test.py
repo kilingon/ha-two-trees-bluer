@@ -4,11 +4,12 @@
 Usage:  python3 tools/heat_test.py <printer-ip> [port]
 
 Run it with the printer idle and nothing printing. It only touches the heater
-targets, and never raises them above 30 C:
+targets, and never raises them above 40 C:
 
   1. M140 S0 / M104 S0   (targets are already 0, nothing changes)
   2. M140 S30            (bed target 30 C, harmless)
-  3. M140 S0             (back to 0)
+  3. M104 S40            (nozzle target 40 C, harmless)
+  4. back to 0 for both heaters
 
 After each step it reads M105 and shows whether the target followed. Whatever
 happens, it finishes by sending M140 S0 and M104 S0 so nothing stays heated.
@@ -21,7 +22,7 @@ import time
 
 PORT = 8080
 # The only state-changing commands this script may ever send.
-ALLOWED = ("M140 S0", "M104 S0", "M140 S30", "M105")
+ALLOWED = ("M140 S0", "M104 S0", "M140 S30", "M104 S40", "M105")
 TEMP_RE = re.compile(r"B:\s*(-?[\d.]+)\s*/\s*(-?[\d.]+)")
 NOZZLE_RE = re.compile(r"T:\s*(-?[\d.]+)\s*/\s*(-?[\d.]+)")
 
@@ -58,14 +59,14 @@ def targets(sock):
     return float(nozzle[-1][1]), float(bed[-1][1])
 
 
-def step(sock, cmd, expect_bed):
+def step(sock, cmd, expect, index=1):
     print(f">>> {cmd}")
     print("   reply:", repr(send(sock, cmd)))
     time.sleep(1.0)
     now = targets(sock)
-    ok = now is not None and now[1] == expect_bed
+    ok = now is not None and now[index] == expect
     print(f"   M105 targets (nozzle, bed): {now}  ->",
-          "OK" if ok else f"bed target is not {expect_bed}")
+          "OK" if ok else f"target is not {expect}")
     return ok
 
 
@@ -94,6 +95,7 @@ def main():
             print("   reply:", repr(send(sock, "M104 S0")))
             results.append(step(sock, "M140 S0", 0.0))
             results.append(step(sock, "M140 S30", 30.0))
+            results.append(step(sock, "M104 S40", 40.0, index=0))
         finally:
             print("--- cleanup: back to 0 ---")
             send(sock, "M140 S0")

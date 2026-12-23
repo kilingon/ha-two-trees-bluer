@@ -326,3 +326,75 @@ def test_idle_after_finished_print_does_not_look_like_printing():
         assert not carried
         assert client_mod.derive_state(status, previous.elapsed_seconds) == "idle"
         previous = status
+
+
+# --- heater target commands -------------------------------------------------
+
+
+class _StatefulPrinter:
+    """Fake MKS module that records commands and keeps heater targets."""
+
+    def __init__(self, ignore_heaters=False):
+        self.commands = []
+        self.bed = 0
+        self.nozzle = 0
+        self.ignore = ignore_heaters
+
+    async def handle(self, reader, writer):
+        while True:
+            line = await reader.readline()
+            if not line:
+                break
+            cmd = line.decode().strip()
+            self.commands.append(cmd)
+            if cmd.startswith("M140 S") and not self.ignore:
+                self.bed = int(cmd[6:])
+            if cmd.startswith("M104 S") and not self.ignore:
+                self.nozzle = int(cmd[6:])
+            if cmd == "M105":
+                writer.write(
+                    f"ok\nT:25 /{self.nozzle} B:24 /{self.bed} T0:25 /0\r\nWIFI:-57\r\n".encode()
+                )
+            else:
+                writer.write(b"ok\r\n")
+            await writer.drain()
+        writer.close()
+
+
+async def _serve(printer):
+    server = await asyncio.start_server(printer.handle, "127.0.0.1", 0)
+    return server, server.sockets[0].getsockname()[1]
+
+
+async def test_set_bed_and_nozzle_target():
+    printer = _StatefulPrinter()
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    await client.async_set_target("bed", 60)
+    await client.async_set_target("nozzle", 200.4)
+    server.close()
+    assert (printer.bed, printer.nozzle) == (60, 200)
+    assert "M140 S60" in printer.commands and "M104 S200" in printer.commands
+
+
+@pytest.mark.parametrize(
+    ("kind", "value"),
+    [("bed", 71), ("nozzle", 251), ("bed", -1), ("nozzle", 1000), ("fan", 10)],
+)
+async def test_target_limits_are_enforced_in_client(kind, value):
+    printer = _StatefulPrinter()
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    with pytest.raises(client_mod.BluerCommandError):
+        await client.async_set_target(kind, value)
+    server.close()
+    assert printer.commands == []  # nothing was sent
+
+
+async def test_unconfirmed_target_raises():
+    printer = _StatefulPrinter(ignore_heaters=True)
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    with pytest.raises(client_mod.BluerCommandError):
+        await client.async_set_target("bed", 40)
+    server.close()

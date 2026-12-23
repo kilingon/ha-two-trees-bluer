@@ -39,6 +39,10 @@
         }
       }
     },
+    "number": {
+      "bed_target_set": { "name": "Set bed target" },
+      "nozzle_target_set": { "name": "Set nozzle target" }
+    },
     "sensor": {
       "nozzle_temperature": { "name": "Nozzle temperature" },
       "nozzle_target": { "name": "Nozzle target temperature" },

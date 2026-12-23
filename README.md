@@ -24,13 +24,16 @@ raw TCP socket (port 8080). This integration polls it over your LAN.
 - A **print event** entity that fires when a print starts, pauses, resumes,
   finishes or stops, for use in automations
 - `Printing` and `Heating up` binary sensors
+- **Set bed target** and **Set nozzle target** number entities (limits 0-70 and 0-250 °C,
+  enforced in the integration; each change is read back from the printer to confirm it)
 - Wi-Fi signal strength and display firmware name (diagnostic, disabled by default)
 - Fully local polling, no cloud
 - Config flow (set up from the UI), English and Turkish translations
 
-It is **read-only**: it only sends query commands and never moves or heats
-anything. Controls (pause, resume, cancel, set temperatures) and print
-events are planned.
+Polling only sends query commands. The one thing it can change is the **heater
+targets** (the two number entities), and only when you set them. It never moves
+the printer or starts, pauses or cancels a print. Pause, resume and cancel are
+planned.
 
 ## Requirements
 
@@ -82,6 +85,7 @@ Give the printer a fixed IP (DHCP reservation) so the address does not change.
 | Print file | File name of the current print |
 | Print event | Event entity: `started`, `paused`, `resumed`, `finished`, `stopped`. Attributes: `file_name`, `progress`, `elapsed_seconds` |
 | Printing | On while printing, off when idle or paused |
+| Set bed target / Set nozzle target | Number entities. Send `M140` / `M104` and confirm with `M105`. Maximum 70 °C bed, 250 °C nozzle |
 | Heating up | On while the nozzle or bed is more than 3 °C below a target that is set |
 | Wi-Fi signal | dBm, diagnostic, disabled by default |
 | Display firmware | Diagnostic, disabled by default |

@@ -6,8 +6,9 @@ plus a reply line and also pushes temperature lines on its own.
 
 This module has no Home Assistant imports so it can be tested standalone.
 
-Only read-only queries are ever sent. Do not add motion, heating or any other
-state-changing command to ``QUERY_COMMANDS``.
+Polling only sends read-only queries. Do not add motion, heating or any other
+state-changing command to ``QUERY_COMMANDS``. The only state-changing commands
+are the heater targets in ``async_set_target``, which are range-limited.
 """
 
 from __future__ import annotations
@@ -278,8 +279,20 @@ class RemainingTimeEstimator:
         return max(0, round(remaining))
 
 
+# Hard limits for heater targets. Enforced here, not only in the UI, so no
+# caller can send a higher value.
+TARGET_BED = "bed"
+TARGET_NOZZLE = "nozzle"
+MAX_TARGETS: dict[str, int] = {TARGET_BED: 70, TARGET_NOZZLE: 250}
+_TARGET_COMMANDS: dict[str, str] = {TARGET_BED: "M140", TARGET_NOZZLE: "M104"}
+
+
+class BluerCommandError(Exception):
+    """A command was refused or its effect could not be confirmed."""
+
+
 class BluerClient:
-    """Read-only client for a Bluer v3 with an MKS WiFi module."""
+    """Client for a Bluer v3 with an MKS WiFi module."""
 
     def __init__(
         self, host: str, port: int = DEFAULT_PORT, timeout: float = 5.0
@@ -288,9 +301,15 @@ class BluerClient:
         self.host = host
         self.port = port
         self._timeout = timeout
+        # The MKS module seems to serve one client at a time.
+        self._lock = asyncio.Lock()
 
     async def async_get_status(self) -> PrinterStatus:
         """Connect, query the printer once and return the parsed status."""
+        async with self._lock:
+            return await self._get_status()
+
+    async def _get_status(self) -> PrinterStatus:
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(self.host, self.port),
@@ -320,6 +339,53 @@ class BluerClient:
         if status.is_empty:
             raise BluerConnectionError("Printer connected but sent no usable reply")
         return status
+
+    async def async_set_target(self, kind: str, value: float) -> None:
+        """Set the bed or nozzle target (0 switches the heater off).
+
+        The target is sent as a whole number of degrees, then read back with
+        M105 to confirm the printer took it.
+        """
+        if kind not in MAX_TARGETS:
+            raise BluerCommandError(f"Unknown heater {kind!r}")
+        target = round(value)
+        if not 0 <= target <= MAX_TARGETS[kind]:
+            raise BluerCommandError(
+                f"{kind} target {target} is outside 0-{MAX_TARGETS[kind]}"
+            )
+        command = f"{_TARGET_COMMANDS[kind]} S{target}"
+
+        async with self._lock:
+            try:
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(self.host, self.port),
+                    timeout=self._timeout,
+                )
+            except (OSError, TimeoutError) as err:
+                raise BluerConnectionError(
+                    f"Cannot connect to {self.host}:{self.port}: {err}"
+                ) from err
+            try:
+                await self._exchange(reader, writer, command, "ok")
+                await asyncio.sleep(1.0)
+                reply = await self._exchange(reader, writer, "M105", "WIFI:")
+            except OSError as err:
+                raise BluerConnectionError(
+                    f"Connection to {self.host}:{self.port} failed: {err}"
+                ) from err
+            finally:
+                writer.close()
+                with suppress(OSError, TimeoutError):
+                    await writer.wait_closed()
+
+        status = parse_status(reply)
+        confirmed = (
+            status.bed_target if kind == TARGET_BED else status.nozzle_target
+        )
+        if confirmed is None or round(confirmed) != target:
+            raise BluerCommandError(
+                f"Sent {command} but the printer reports target {confirmed}"
+            )
 
     async def _exchange(
         self,

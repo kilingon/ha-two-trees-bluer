@@ -39,6 +39,10 @@
         }
       }
     },
+    "number": {
+      "bed_target_set": { "name": "Yatak hedefini ayarla" },
+      "nozzle_target_set": { "name": "Nozul hedefini ayarla" }
+    },
     "sensor": {
       "nozzle_temperature": { "name": "Nozul sıcaklığı" },
       "nozzle_target": { "name": "Nozul hedef sıcaklığı" },

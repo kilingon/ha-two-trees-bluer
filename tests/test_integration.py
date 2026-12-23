@@ -343,3 +343,46 @@ async def test_binary_sensors(hass: HomeAssistant, fake_printer, monkeypatch) ->
     # paused is not running
     await _refresh(hass, coordinator, _status(8, 2509, nozzle_target=240.0))
     assert hass.states.get(printing).state == "off"
+
+
+async def test_number_entities_set_targets(hass: HomeAssistant, monkeypatch) -> None:
+    """The number entities send the target and reject out-of-range values."""
+    from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+
+    bed = {"v": 0}
+
+    async def handle(reader, writer):
+        while True:
+            line = await reader.readline()
+            if not line:
+                break
+            cmd = line.decode().strip()
+            if cmd.startswith("M140 S"):
+                bed["v"] = int(cmd[6:])
+            if cmd in ("M105", "M115"):
+                writer.write(
+                    f"ok\nT:25 /0 B:24 /{bed['v']} T0:25 /0\r\nWIFI:-57\r\n".encode()
+                )
+            else:
+                writer.write(b"ok\r\n")
+            await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    entry, coordinator, _ = await _setup(hass, port, monkeypatch)
+    number = _entity_id(hass, entry, "number", "bed_target_set")
+    assert number is not None
+
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": number, "value": 55}, blocking=True
+    )
+    assert bed["v"] == 55
+    assert float(hass.states.get(number).state) == 55
+
+    with pytest.raises((ServiceValidationError, HomeAssistantError, ValueError)):
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": number, "value": 90}, blocking=True
+        )
+    assert bed["v"] == 55
+    server.close()
