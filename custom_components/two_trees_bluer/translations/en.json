@@ -25,7 +25,8 @@
     },
     "button": {
       "pause_print": { "name": "Pause print" },
-      "resume_print": { "name": "Resume print" }
+      "resume_print": { "name": "Resume print" },
+      "cancel_print": { "name": "Cancel print" }
     },
     "event": {
       "print_event": {

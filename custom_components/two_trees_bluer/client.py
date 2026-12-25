@@ -316,10 +316,13 @@ _TARGET_COMMANDS: dict[str, str] = {TARGET_BED: "M140", TARGET_NOZZLE: "M104"}
 # command, so the new state is polled until it shows up.
 COMMAND_PAUSE = "pause"
 COMMAND_RESUME = "resume"
-# command -> (gcode, state required beforehand, state expected afterwards)
-_PRINT_COMMANDS: dict[str, tuple[str, str, str]] = {
-    COMMAND_PAUSE: ("M25", STATE_PRINTING, STATE_PAUSED),
-    COMMAND_RESUME: ("M24", STATE_PAUSED, STATE_PRINTING),
+COMMAND_CANCEL = "cancel"
+# command -> (gcode, states it may be sent in, state expected afterwards)
+_PRINT_COMMANDS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    COMMAND_PAUSE: ("M25", (STATE_PRINTING,), STATE_PAUSED),
+    COMMAND_RESUME: ("M24", (STATE_PAUSED,), STATE_PRINTING),
+    # M26 stops the print for good; the printer also switches the heaters off.
+    COMMAND_CANCEL: ("M26", (STATE_PRINTING, STATE_PAUSED), STATE_IDLE),
 }
 CONFIRM_TIMEOUT = 20.0
 CONFIRM_INTERVAL = 2.0
@@ -426,15 +429,15 @@ class BluerClient:
             )
 
     async def async_print_command(self, command: str) -> None:
-        """Pause or resume the running print and wait until the printer agrees.
+        """Pause, resume or cancel the print and wait until the printer agrees.
 
-        Refused unless the printer reports the state the command applies to
-        (pause only while printing, resume only while paused), so nothing is
-        sent to an idle printer.
+        Refused unless the printer reports a state the command applies to
+        (pause only while printing, resume only while paused, cancel while
+        printing or paused), so nothing is sent to an idle printer.
         """
         if command not in _PRINT_COMMANDS:
             raise BluerCommandError(f"Unknown print command {command!r}")
-        gcode, required, expected = _PRINT_COMMANDS[command]
+        gcode, allowed_states, expected = _PRINT_COMMANDS[command]
 
         async with self._lock:
             try:
@@ -448,10 +451,10 @@ class BluerClient:
                 ) from err
             try:
                 current = await self._reported_state(reader, writer)
-                if current != required:
+                if current not in allowed_states:
                     raise BluerCommandError(
                         f"Cannot {command}: printer state is {current or 'unknown'}, "
-                        f"expected {required}"
+                        f"expected {' or '.join(allowed_states)}"
                     )
                 await self._exchange(reader, writer, gcode, "ok")
                 loop = asyncio.get_running_loop()

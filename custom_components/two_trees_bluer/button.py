@@ -1,4 +1,4 @@
-"""Pause and resume buttons for Two Trees Bluer v3."""
+"""Pause, resume and cancel buttons for Two Trees Bluer v3."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .client import (
+    COMMAND_CANCEL,
     COMMAND_PAUSE,
     COMMAND_RESUME,
     BluerCommandError,
@@ -33,6 +34,13 @@ BUTTONS: tuple[BluerButtonDescription, ...] = (
     BluerButtonDescription(
         key="resume_print", translation_key="resume_print", command=COMMAND_RESUME
     ),
+    # Ends the print for good, so it is off until the user enables it.
+    BluerButtonDescription(
+        key="cancel_print",
+        translation_key="cancel_print",
+        command=COMMAND_CANCEL,
+        entity_registry_enabled_default=False,
+    ),
 )
 
 
@@ -47,7 +55,7 @@ async def async_setup_entry(
 
 
 class BluerButton(BluerEntity, ButtonEntity):
-    """Pause or resume the current print."""
+    """Pause, resume or cancel the current print."""
 
     entity_description: BluerButtonDescription
 

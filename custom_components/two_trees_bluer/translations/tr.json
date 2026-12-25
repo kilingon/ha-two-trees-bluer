@@ -25,7 +25,8 @@
     },
     "button": {
       "pause_print": { "name": "Baskıyı duraklat" },
-      "resume_print": { "name": "Baskıya devam et" }
+      "resume_print": { "name": "Baskıya devam et" },
+      "cancel_print": { "name": "Baskıyı iptal et" }
     },
     "event": {
       "print_event": {

@@ -28,8 +28,9 @@ raw TCP socket (port 8080). This integration polls it over your LAN.
 - A **print event** entity that fires when a print starts, pauses, resumes,
   finishes or stops, for use in automations
 - `Printing` and `Heating up` binary sensors
-- **Pause print** and **Resume print** buttons (refused unless the printer reports
-  the matching state, and confirmed against the printer's own state)
+- **Pause print**, **Resume print** and **Cancel print** buttons (refused unless the
+  printer reports a matching state, and confirmed against the printer's own state).
+  Cancel is disabled by default; enable it in the entity settings
 - **Set bed target** and **Set nozzle target** number entities (limits 0-70 and 0-250 °C,
   enforced in the integration; each change is read back from the printer to confirm it)
 - Wi-Fi signal strength and display firmware name (diagnostic, disabled by default)
@@ -37,10 +38,9 @@ raw TCP socket (port 8080). This integration polls it over your LAN.
 - Config flow (set up from the UI), English and Turkish translations
 
 Polling only sends query commands. The one thing it can change is the **heater
-targets** (the number entities) and pause or resume a running print, and only
-when you press or set them. It never moves
-the printer or starts or cancels a print. Pause and resume are verified on a real
-print; cancel is not implemented yet.
+targets** (the number entities) and pause, resume or cancel a running print, and
+only when you press or set them. It never moves the printer or starts a print.
+Pause, resume and cancel were all verified on a real print.
 
 ## Requirements
 
@@ -94,6 +94,7 @@ Give the printer a fixed IP (DHCP reservation) so the address does not change.
 | Printing | On while printing, off when idle or paused |
 | Set bed target / Set nozzle target | Number entities. Send `M140` / `M104` and confirm with `M105`. Maximum 70 °C bed, 250 °C nozzle |
 | Pause print / Resume print | Buttons. Send `M25` / `M24` and wait up to 20 s for `M997` to report `PAUSE` / `PRINTING` |
+| Cancel print | Button, **disabled by default**. Sends `M26`, which ends the print for good (the printer switches the heaters off itself). Only works while printing or paused. Put it behind a confirmation on your dashboard (`tap_action: confirmation`) |
 | Heating up | On while the nozzle or bed is more than 3 °C below a target that is set |
 | Wi-Fi signal | dBm, diagnostic, disabled by default |
 | Display firmware | Diagnostic, disabled by default |
@@ -129,6 +130,8 @@ tell a cancelled print from a failed one, so both are reported as `stopped`.
   come from the MKS protocol documentation. If a printer does not answer it, the
   state is inferred from the loaded file, progress and the elapsed-time counter
   (a stalled counter means `paused`).
+- After a cancel the printer keeps reporting the old elapsed time while idle, and
+  progress goes back to 0.
 - A print that was at 99 % or more when it ends is reported as `finished`, even
   if the printer already reset its progress to 0.
 - **The remaining-time estimate is rough.** The printer's progress is not linear

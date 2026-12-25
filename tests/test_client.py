@@ -524,6 +524,49 @@ async def test_unknown_print_command_sends_nothing():
     server, port = await _serve(printer)
     client = client_mod.BluerClient("127.0.0.1", port)
     with pytest.raises(client_mod.BluerCommandError):
-        await client.async_print_command("cancel")
+        await client.async_print_command("format")
     server.close()
     assert printer.commands == []
+
+
+@pytest.mark.parametrize("state", ["PRINTING", "PAUSE"])
+async def test_cancel_works_while_printing_or_paused(fast_confirm, state):
+    printer = _PrintingPrinter(state=state)
+    printer_cancel_to_idle(printer)
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    await client.async_print_command("cancel")
+    server.close()
+    assert printer.state == "IDLE"
+    assert "M26" in printer.commands
+
+
+async def test_cancel_refused_when_idle(fast_confirm):
+    printer = _PrintingPrinter(state="IDLE")
+    printer_cancel_to_idle(printer)
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    with pytest.raises(client_mod.BluerCommandError):
+        await client.async_print_command("cancel")
+    server.close()
+    assert "M26" not in printer.commands
+
+
+def printer_cancel_to_idle(printer):
+    """Teach the fake printer that M26 stops the print."""
+    original = printer.handle
+
+    async def handle(reader, writer):
+        class _Spy:
+            def __init__(self, inner):
+                self._inner = inner
+
+            async def readline(self):
+                line = await self._inner.readline()
+                if line.decode().strip() == "M26":
+                    printer.pending = ("IDLE", printer.lag)
+                return line
+
+        await original(_Spy(reader), writer)
+
+    printer.handle = handle
