@@ -441,3 +441,89 @@ def test_finished_when_progress_was_reset_before_we_polled():
     assert client_mod.detect_event("printing", idle, last_progress=99) == "finished"
     assert client_mod.detect_event("printing", idle, last_progress=60) == "stopped"
     assert client_mod.detect_event("printing", idle, last_progress=None) == "stopped"
+
+
+# --- pause / resume ---------------------------------------------------------
+
+
+class _PrintingPrinter:
+    """Fake printer whose reported state lags behind M25 / M24 like the real one."""
+
+    def __init__(self, state="PRINTING", lag=2, obey=True):
+        self.state = state
+        self.lag = lag  # M997 replies that still show the old state
+        self.obey = obey
+        self.pending = None
+        self.commands = []
+
+    async def handle(self, reader, writer):
+        while True:
+            line = await reader.readline()
+            if not line:
+                break
+            cmd = line.decode().strip()
+            self.commands.append(cmd)
+            if cmd in ("M25", "M24") and self.obey:
+                self.pending = ("PAUSE" if cmd == "M25" else "PRINTING", self.lag)
+            if cmd == "M997":
+                if self.pending:
+                    new, left = self.pending
+                    if left <= 0:
+                        self.state, self.pending = new, None
+                    else:
+                        self.pending = (new, left - 1)
+                writer.write(f"ok\r\nM997 {self.state}\r\n".encode())
+            else:
+                writer.write(b"ok\r\n")
+            await writer.drain()
+        writer.close()
+
+
+@pytest.fixture
+def fast_confirm(monkeypatch):
+    monkeypatch.setattr(client_mod, "CONFIRM_INTERVAL", 0.01)
+    monkeypatch.setattr(client_mod, "CONFIRM_TIMEOUT", 0.5)
+
+
+async def test_pause_then_resume_waits_for_lagging_state(fast_confirm):
+    printer = _PrintingPrinter()
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    await client.async_print_command("pause")
+    assert printer.state == "PAUSE"
+    await client.async_print_command("resume")
+    assert printer.state == "PRINTING"
+    server.close()
+    assert [c for c in printer.commands if c in ("M25", "M24")] == ["M25", "M24"]
+
+
+@pytest.mark.parametrize(
+    ("state", "command"), [("IDLE", "pause"), ("IDLE", "resume"), ("PRINTING", "resume"), ("PAUSE", "pause")]
+)
+async def test_print_command_refused_in_wrong_state(fast_confirm, state, command):
+    printer = _PrintingPrinter(state=state)
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    with pytest.raises(client_mod.BluerCommandError):
+        await client.async_print_command(command)
+    server.close()
+    assert "M25" not in printer.commands and "M24" not in printer.commands
+
+
+async def test_unconfirmed_pause_raises(fast_confirm):
+    printer = _PrintingPrinter(obey=False)
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    with pytest.raises(client_mod.BluerCommandError):
+        await client.async_print_command("pause")
+    server.close()
+
+
+async def test_unknown_print_command_sends_nothing():
+    printer = _PrintingPrinter()
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    with pytest.raises(client_mod.BluerCommandError):
+        await client.async_print_command("cancel")
+    server.close()
+    assert printer.commands == []

@@ -405,3 +405,19 @@ async def test_reported_state_drives_events(hass: HomeAssistant, fake_printer, m
     await _refresh(hass, coordinator, reported("idle", 0, 0))
     assert state_of("state") == "idle"
     assert hass.states.get(event_entity).attributes["event_type"] == "finished"
+
+
+async def test_pause_button_rejected_when_idle(hass: HomeAssistant, fake_printer, monkeypatch) -> None:
+    """Pressing pause on a printer that is not printing raises and sends no M25."""
+    from custom_components.two_trees_bluer import client as client_pkg
+    from homeassistant.exceptions import HomeAssistantError
+
+    entry, coordinator, _ = await _setup(hass, fake_printer, monkeypatch)
+    monkeypatch.setattr(client_pkg, "CONFIRM_INTERVAL", 0.01)
+    button = _entity_id(hass, entry, "button", "pause_print")
+    assert button is not None
+    # fake_printer never answers M997 with a state, so pause must be refused
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "button", "press", {"entity_id": button}, blocking=True
+        )

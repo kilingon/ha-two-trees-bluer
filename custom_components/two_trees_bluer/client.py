@@ -312,6 +312,19 @@ MAX_TARGETS: dict[str, int] = {TARGET_BED: 70, TARGET_NOZZLE: 250}
 _TARGET_COMMANDS: dict[str, str] = {TARGET_BED: "M140", TARGET_NOZZLE: "M104"}
 
 
+# Print control. The printer's reported state lags a few seconds behind the
+# command, so the new state is polled until it shows up.
+COMMAND_PAUSE = "pause"
+COMMAND_RESUME = "resume"
+# command -> (gcode, state required beforehand, state expected afterwards)
+_PRINT_COMMANDS: dict[str, tuple[str, str, str]] = {
+    COMMAND_PAUSE: ("M25", STATE_PRINTING, STATE_PAUSED),
+    COMMAND_RESUME: ("M24", STATE_PAUSED, STATE_PRINTING),
+}
+CONFIRM_TIMEOUT = 20.0
+CONFIRM_INTERVAL = 2.0
+
+
 class BluerCommandError(Exception):
     """A command was refused or its effect could not be confirmed."""
 
@@ -411,6 +424,62 @@ class BluerClient:
             raise BluerCommandError(
                 f"Sent {command} but the printer reports target {confirmed}"
             )
+
+    async def async_print_command(self, command: str) -> None:
+        """Pause or resume the running print and wait until the printer agrees.
+
+        Refused unless the printer reports the state the command applies to
+        (pause only while printing, resume only while paused), so nothing is
+        sent to an idle printer.
+        """
+        if command not in _PRINT_COMMANDS:
+            raise BluerCommandError(f"Unknown print command {command!r}")
+        gcode, required, expected = _PRINT_COMMANDS[command]
+
+        async with self._lock:
+            try:
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(self.host, self.port),
+                    timeout=self._timeout,
+                )
+            except (OSError, TimeoutError) as err:
+                raise BluerConnectionError(
+                    f"Cannot connect to {self.host}:{self.port}: {err}"
+                ) from err
+            try:
+                current = await self._reported_state(reader, writer)
+                if current != required:
+                    raise BluerCommandError(
+                        f"Cannot {command}: printer state is {current or 'unknown'}, "
+                        f"expected {required}"
+                    )
+                await self._exchange(reader, writer, gcode, "ok")
+                loop = asyncio.get_running_loop()
+                deadline = loop.time() + CONFIRM_TIMEOUT
+                while True:
+                    await asyncio.sleep(CONFIRM_INTERVAL)
+                    if await self._reported_state(reader, writer) == expected:
+                        return
+                    if loop.time() >= deadline:
+                        break
+            except OSError as err:
+                raise BluerConnectionError(
+                    f"Connection to {self.host}:{self.port} failed: {err}"
+                ) from err
+            finally:
+                writer.close()
+                with suppress(OSError, TimeoutError):
+                    await writer.wait_closed()
+        raise BluerCommandError(
+            f"Sent {gcode} but the printer did not report {expected} in time"
+        )
+
+    async def _reported_state(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> str | None:
+        """Ask the printer for its own state (M997)."""
+        reply = await self._exchange(reader, writer, "M997", "M997")
+        return parse_status(reply).reported_state
 
     async def _exchange(
         self,

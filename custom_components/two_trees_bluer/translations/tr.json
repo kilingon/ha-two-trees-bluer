@@ -23,6 +23,10 @@
       "printing": { "name": "Basıyor" },
       "heating": { "name": "Isınıyor" }
     },
+    "button": {
+      "pause_print": { "name": "Baskıyı duraklat" },
+      "resume_print": { "name": "Baskıya devam et" }
+    },
     "event": {
       "print_event": {
         "name": "Baskı olayı",
