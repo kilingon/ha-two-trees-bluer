@@ -379,7 +379,7 @@ async def test_set_bed_and_nozzle_target():
 
 @pytest.mark.parametrize(
     ("kind", "value"),
-    [("bed", 71), ("nozzle", 251), ("bed", -1), ("nozzle", 1000), ("fan", 10)],
+    [("bed", 101), ("nozzle", 251), ("bed", -1), ("nozzle", 1000), ("fan", 10)],
 )
 async def test_target_limits_are_enforced_in_client(kind, value):
     printer = _StatefulPrinter()

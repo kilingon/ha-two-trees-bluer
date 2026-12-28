@@ -382,7 +382,7 @@ async def test_number_entities_set_targets(hass: HomeAssistant, monkeypatch) -> 
 
     with pytest.raises((ServiceValidationError, HomeAssistantError, ValueError)):
         await hass.services.async_call(
-            "number", "set_value", {"entity_id": number, "value": 90}, blocking=True
+            "number", "set_value", {"entity_id": number, "value": 120}, blocking=True
         )
     assert bed["v"] == 55
     server.close()

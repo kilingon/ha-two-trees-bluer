@@ -34,7 +34,7 @@ raw TCP socket (port 8080). This integration polls it over your LAN.
 - **Home all axes**, **Home X / Y / Z**, **Release motors**, **Fan on / off**,
   **Preheat PLA / PETG** (200/60 and 240/70 °C) and **Cool down** buttons, accepted
   only while the printer is idle
-- **Set bed target** and **Set nozzle target** number entities (limits 0-70 and 0-250 °C,
+- **Set bed target** and **Set nozzle target** number entities (limits 0-100 and 0-250 °C,
   enforced in the integration; each change is read back from the printer to confirm it)
 - Wi-Fi signal strength and display firmware name (diagnostic, disabled by default)
 - Fully local polling, no cloud
@@ -96,7 +96,7 @@ Give the printer a fixed IP (DHCP reservation) so the address does not change.
 | Print file | File name of the current print |
 | Print event | Event entity: `started`, `paused`, `resumed`, `finished`, `stopped`. Attributes: `file_name`, `progress`, `elapsed_seconds` |
 | Printing | On while printing, off when idle or paused |
-| Set bed target / Set nozzle target | Number entities. Send `M140` / `M104` and confirm with `M105`. Maximum 70 °C bed, 250 °C nozzle |
+| Set bed target / Set nozzle target | Number entities. Send `M140` / `M104` and confirm with `M105`. Maximum 100 °C bed, 250 °C nozzle |
 | Pause print / Resume print | Buttons. Send `M25` / `M24` and wait up to 20 s for `M997` to report `PAUSE` / `PRINTING` |
 | Home all axes / Release motors | Buttons. Send `G28` / `M84`. Only accepted while `M997` says `IDLE`. The printer sends no position back, so the integration cannot tell whether the move happened. Homing was checked by eye on a real printer; releasing the motors was sent and answered but its effect was not observed |
 | Home X / Y / Z, Fan on / off | Buttons. Send `G28 X`/`Y`/`Z`, `M106 S255`, `M107`. Only accepted while idle. **Not tried on a real printer yet**; the printer returns no fan or position data, so the integration cannot show their state |

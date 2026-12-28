@@ -308,7 +308,7 @@ class RemainingTimeEstimator:
 # caller can send a higher value.
 TARGET_BED = "bed"
 TARGET_NOZZLE = "nozzle"
-MAX_TARGETS: dict[str, int] = {TARGET_BED: 70, TARGET_NOZZLE: 250}
+MAX_TARGETS: dict[str, int] = {TARGET_BED: 100, TARGET_NOZZLE: 250}
 _TARGET_COMMANDS: dict[str, str] = {TARGET_BED: "M140", TARGET_NOZZLE: "M104"}
 
 
