@@ -28,7 +28,15 @@
       "resume_print": { "name": "Baskıya devam et" },
       "cancel_print": { "name": "Baskıyı iptal et" },
       "home_all": { "name": "Tüm eksenleri sıfırla" },
-      "motors_off": { "name": "Motorları serbest bırak" }
+      "motors_off": { "name": "Motorları serbest bırak" },
+      "home_x": { "name": "X eksenini sıfırla" },
+      "home_y": { "name": "Y eksenini sıfırla" },
+      "home_z": { "name": "Z eksenini sıfırla" },
+      "fan_on": { "name": "Fanı aç" },
+      "fan_off": { "name": "Fanı kapat" },
+      "preheat_pla": { "name": "PLA ön ısıtma" },
+      "preheat_petg": { "name": "PETG ön ısıtma" },
+      "cool_down": { "name": "Soğut" }
     },
     "event": {
       "print_event": {

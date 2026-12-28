@@ -11,10 +11,16 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .client import (
     COMMAND_CANCEL,
+    COMMAND_FAN_OFF,
+    COMMAND_FAN_ON,
     COMMAND_HOME,
+    COMMAND_HOME_X,
+    COMMAND_HOME_Y,
+    COMMAND_HOME_Z,
     COMMAND_MOTORS_OFF,
     COMMAND_PAUSE,
     COMMAND_RESUME,
+    PRESETS,
     BluerCommandError,
     BluerConnectionError,
 )
@@ -27,7 +33,7 @@ class BluerButtonDescription(ButtonEntityDescription):
     """Describe a print control button."""
 
     command: str
-    motion: bool = False
+    kind: str = "print"  # "print", "motion" or "preset"
 
 
 BUTTONS: tuple[BluerButtonDescription, ...] = (
@@ -46,13 +52,31 @@ BUTTONS: tuple[BluerButtonDescription, ...] = (
     ),
     # Move the machine, so they only work while it is idle.
     BluerButtonDescription(
-        key="home_all", translation_key="home_all", command=COMMAND_HOME, motion=True
+        key="home_all", translation_key="home_all", command=COMMAND_HOME, kind="motion"
+    ),
+    *(
+        BluerButtonDescription(
+            key=key, translation_key=key, command=command, kind="motion"
+        )
+        for key, command in (
+            ("home_x", COMMAND_HOME_X),
+            ("home_y", COMMAND_HOME_Y),
+            ("home_z", COMMAND_HOME_Z),
+            ("fan_on", COMMAND_FAN_ON),
+            ("fan_off", COMMAND_FAN_OFF),
+        )
+    ),
+    *(
+        BluerButtonDescription(
+            key=key, translation_key=key, command=key, kind="preset"
+        )
+        for key in PRESETS
     ),
     BluerButtonDescription(
         key="motors_off",
         translation_key="motors_off",
         command=COMMAND_MOTORS_OFF,
-        motion=True,
+        kind="motion",
     ),
 )
 
@@ -83,8 +107,11 @@ class BluerButton(BluerEntity, ButtonEntity):
         """Send the command and wait for the printer to confirm."""
         try:
             client = self.coordinator.client
-            if self.entity_description.motion:
+            kind = self.entity_description.kind
+            if kind == "motion":
                 await client.async_motion_command(self.entity_description.command)
+            elif kind == "preset":
+                await client.async_apply_preset(self.entity_description.command)
             else:
                 await client.async_print_command(self.entity_description.command)
         except (BluerCommandError, BluerConnectionError) as err:

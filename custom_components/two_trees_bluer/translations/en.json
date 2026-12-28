@@ -28,7 +28,15 @@
       "resume_print": { "name": "Resume print" },
       "cancel_print": { "name": "Cancel print" },
       "home_all": { "name": "Home all axes" },
-      "motors_off": { "name": "Release motors" }
+      "motors_off": { "name": "Release motors" },
+      "home_x": { "name": "Home X" },
+      "home_y": { "name": "Home Y" },
+      "home_z": { "name": "Home Z" },
+      "fan_on": { "name": "Fan on" },
+      "fan_off": { "name": "Fan off" },
+      "preheat_pla": { "name": "Preheat PLA" },
+      "preheat_petg": { "name": "Preheat PETG" },
+      "cool_down": { "name": "Cool down" }
     },
     "event": {
       "print_event": {

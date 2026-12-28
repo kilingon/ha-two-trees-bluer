@@ -605,3 +605,82 @@ async def test_unknown_motion_command_sends_nothing():
         await client.async_motion_command("G0 Z-50")
     server.close()
     assert printer.commands == []
+
+
+@pytest.mark.parametrize(
+    ("command", "gcode"),
+    [("home_x", "G28 X"), ("home_y", "G28 Y"), ("home_z", "G28 Z"),
+     ("fan_on", "M106 S255"), ("fan_off", "M107")],
+)
+async def test_axis_and_fan_commands_when_idle(command, gcode):
+    printer = _PrintingPrinter(state="IDLE")
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    await client.async_motion_command(command)
+    server.close()
+    assert gcode in printer.commands
+
+
+@pytest.mark.parametrize("command", ["home_x", "home_y", "home_z", "fan_on", "fan_off"])
+async def test_axis_and_fan_refused_while_printing(command):
+    printer = _PrintingPrinter(state="PRINTING")
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    with pytest.raises(client_mod.BluerCommandError):
+        await client.async_motion_command(command)
+    server.close()
+    assert printer.commands == ["M997"]
+
+
+def test_presets_are_inside_the_limits():
+    for nozzle, bed in client_mod.PRESETS.values():
+        assert 0 <= nozzle <= client_mod.MAX_TARGETS["nozzle"]
+        assert 0 <= bed <= client_mod.MAX_TARGETS["bed"]
+
+
+@pytest.mark.parametrize("state", ["PRINTING", "PAUSE"])
+async def test_preset_refused_unless_idle(state):
+    printer = _PrintingPrinter(state=state)
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    with pytest.raises(client_mod.BluerCommandError):
+        await client.async_apply_preset("preheat_pla")
+    server.close()
+    assert not any(c.startswith(("M104", "M140")) for c in printer.commands)
+
+
+async def test_preset_sets_both_targets_when_idle():
+    printer = _StatefulIdle()
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    await client.async_apply_preset("preheat_pla")
+    server.close()
+    assert (printer.nozzle, printer.bed) == (200, 60)
+    with pytest.raises(client_mod.BluerCommandError):
+        await client.async_apply_preset("preheat_abs")
+
+
+class _StatefulIdle(_StatefulPrinter):
+    """Idle printer that answers M997 and keeps heater targets."""
+
+    async def handle(self, reader, writer):
+        while True:
+            line = await reader.readline()
+            if not line:
+                break
+            cmd = line.decode().strip()
+            self.commands.append(cmd)
+            if cmd.startswith("M140 S"):
+                self.bed = int(cmd[6:])
+            if cmd.startswith("M104 S"):
+                self.nozzle = int(cmd[6:])
+            if cmd == "M105":
+                writer.write(
+                    f"ok\nT:25 /{self.nozzle} B:24 /{self.bed} T0:25 /0\r\nWIFI:-57\r\n".encode()
+                )
+            elif cmd == "M997":
+                writer.write(b"ok\r\nM997 IDLE\r\n")
+            else:
+                writer.write(b"ok\r\n")
+            await writer.drain()
+        writer.close()

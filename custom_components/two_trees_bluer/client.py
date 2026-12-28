@@ -328,9 +328,28 @@ _PRINT_COMMANDS: dict[str, tuple[str, tuple[str, ...], str]] = {
 # it was idle beforehand, answered and still reports idle afterwards.
 COMMAND_HOME = "home"
 COMMAND_MOTORS_OFF = "motors_off"
+COMMAND_HOME_X = "home_x"
+COMMAND_HOME_Y = "home_y"
+COMMAND_HOME_Z = "home_z"
+COMMAND_FAN_ON = "fan_on"
+COMMAND_FAN_OFF = "fan_off"
+# Only accepted while the printer is idle. Only G28 (all axes) was checked on a
+# real printer; the rest are standard Marlin commands that were not tried yet.
 _MOTION_COMMANDS: dict[str, str] = {
-    COMMAND_HOME: "G28",  # verified on a real printer
-    COMMAND_MOTORS_OFF: "M84",  # sent and answered; the effect was not observed
+    COMMAND_HOME: "G28",
+    COMMAND_MOTORS_OFF: "M84",
+    COMMAND_HOME_X: "G28 X",
+    COMMAND_HOME_Y: "G28 Y",
+    COMMAND_HOME_Z: "G28 Z",
+    COMMAND_FAN_ON: "M106 S255",
+    COMMAND_FAN_OFF: "M107",
+}
+
+# Preheat presets: (nozzle, bed) in degrees. Always inside MAX_TARGETS.
+PRESETS: dict[str, tuple[int, int]] = {
+    "preheat_pla": (200, 60),
+    "preheat_petg": (240, 70),
+    "cool_down": (0, 0),
 }
 CONFIRM_TIMEOUT = 20.0
 CONFIRM_INTERVAL = 2.0
@@ -521,6 +540,40 @@ class BluerClient:
                 writer.close()
                 with suppress(OSError, TimeoutError):
                     await writer.wait_closed()
+
+    async def async_apply_preset(self, preset: str) -> None:
+        """Set both heater targets from a preset. Only while the printer is idle."""
+        if preset not in PRESETS:
+            raise BluerCommandError(f"Unknown preset {preset!r}")
+        async with self._lock:
+            try:
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(self.host, self.port),
+                    timeout=self._timeout,
+                )
+            except (OSError, TimeoutError) as err:
+                raise BluerConnectionError(
+                    f"Cannot connect to {self.host}:{self.port}: {err}"
+                ) from err
+            try:
+                current = await self._reported_state(reader, writer)
+            except OSError as err:
+                raise BluerConnectionError(
+                    f"Connection to {self.host}:{self.port} failed: {err}"
+                ) from err
+            finally:
+                writer.close()
+                with suppress(OSError, TimeoutError):
+                    await writer.wait_closed()
+        if current != STATE_IDLE:
+            raise BluerCommandError(
+                f"Cannot apply {preset}: printer state is {current or 'unknown'}, "
+                f"expected {STATE_IDLE}"
+            )
+        nozzle, bed = PRESETS[preset]
+        # Nozzle first, each target read back by async_set_target.
+        await self.async_set_target(TARGET_NOZZLE, nozzle)
+        await self.async_set_target(TARGET_BED, bed)
 
     async def _reported_state(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
