@@ -92,14 +92,16 @@ def main():
         sock.sendall((cmd + "\r\n").encode())
         try:
             while time.time() - start < WATCH_SECONDS:
-                text = read_for(sock, 5.0)
+                text = read_for(sock, 1.0)
                 for line in text.replace("\r", "\n").split("\n"):
                     line = line.strip()
                     if not line:
                         continue
                     stamp = f"[{int(time.time() - start):4d}s]"
-                    print(stamp, line[:60] + ("..." if TEMP_LINE.match(line) and len(line) > 60 else "")
-                          if TEMP_LINE.match(line) else f"{stamp} >>> {line}")
+                    if TEMP_LINE.match(line):
+                        print(stamp, line[:60])
+                    else:
+                        print(stamp, ">>>", line)
         except KeyboardInterrupt:
             print("\nStopped watching.")
         finally:
