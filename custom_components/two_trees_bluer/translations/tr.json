@@ -58,6 +58,9 @@
       "bed_target_set": { "name": "Yatak hedefini ayarla" },
       "nozzle_target_set": { "name": "Nozul hedefini ayarla" }
     },
+    "text": {
+      "manual_gcode": { "name": "Manuel G-code" }
+    },
     "sensor": {
       "nozzle_temperature": { "name": "Nozul sıcaklığı" },
       "nozzle_target": { "name": "Nozul hedef sıcaklığı" },

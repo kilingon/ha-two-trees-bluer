@@ -355,6 +355,69 @@ CONFIRM_TIMEOUT = 20.0
 CONFIRM_INTERVAL = 2.0
 
 
+# Manual G-code. A raw line bypasses the guarded buttons, so it is checked here.
+MAX_GCODE_LENGTH = 100
+_GCODE_CHARS = re.compile(r"[A-Za-z0-9 .\-+_:/,\"']+")
+_GCODE_CODE = re.compile(r"^[GM]\d{1,4}$")
+# Never sent: firmware update (M997), settings write/reset (M500, M502) and PID
+# auto-tune (M303), which heats on its own.
+BLOCKED_GCODES = frozenset({"M997", "M500", "M502", "M303"})
+# Not accepted unless the printer reports idle: every G-code plus motor switches.
+_MOTOR_CODES = frozenset({"M17", "M18", "M84"})
+_HEATER_PARAMS: dict[str, tuple[str, str]] = {
+    "M104": ("S", TARGET_NOZZLE),
+    "M109": ("S", TARGET_NOZZLE),
+    "M140": ("S", TARGET_BED),
+    "M190": ("S", TARGET_BED),
+}
+_NOISE_LINE = re.compile(r"^(T0?:|WIFI:)")
+
+
+def validate_gcode(line: str) -> tuple[str, str, bool]:
+    """Check one manual G-code line.
+
+    Returns ``(normalised line, code, needs_idle)`` or raises BluerCommandError.
+    The heater limits and the fan range are enforced here, so a raw line cannot
+    go beyond what the number entities allow.
+    """
+    if any(ch in line for ch in "\r\n\t\x00") or any(ord(ch) < 32 for ch in line):
+        raise BluerCommandError("G-code must be a single line without control characters")
+    text = " ".join(line.split()).upper()
+    if not text:
+        raise BluerCommandError("Empty G-code")
+    if len(text) > MAX_GCODE_LENGTH:
+        raise BluerCommandError(f"G-code is longer than {MAX_GCODE_LENGTH} characters")
+    if not _GCODE_CHARS.fullmatch(text):
+        raise BluerCommandError("G-code contains characters that are not allowed")
+    tokens = text.split(" ")
+    code = tokens[0]
+    if not _GCODE_CODE.match(code):
+        raise BluerCommandError(f"{code!r} is not a G or M code")
+    if code in BLOCKED_GCODES:
+        raise BluerCommandError(f"{code} is blocked")
+
+    params: dict[str, float] = {}
+    for token in tokens[1:]:
+        if len(token) > 1 and token[0].isalpha():
+            try:
+                params[token[0]] = float(token[1:])
+            except ValueError:
+                continue
+    if code in _HEATER_PARAMS:
+        letter, heater = _HEATER_PARAMS[code]
+        value = params.get(letter)
+        if value is not None and not 0 <= value <= MAX_TARGETS[heater]:
+            raise BluerCommandError(
+                f"{heater} target {value:g} is outside 0-{MAX_TARGETS[heater]}"
+            )
+    if code == "M106":
+        value = params.get("S")
+        if value is not None and not 0 <= value <= 255:
+            raise BluerCommandError("Fan speed must be 0-255")
+    needs_idle = code.startswith("G") or code in _MOTOR_CODES
+    return text, code, needs_idle
+
+
 class BluerCommandError(Exception):
     """A command was refused or its effect could not be confirmed."""
 
@@ -574,6 +637,46 @@ class BluerClient:
         # Nozzle first, each target read back by async_set_target.
         await self.async_set_target(TARGET_NOZZLE, nozzle)
         await self.async_set_target(TARGET_BED, bed)
+
+    async def async_send_gcode(self, line: str) -> str:
+        """Send one manual G-code line and return the printer's reply.
+
+        The line is validated first (see ``validate_gcode``). Motion and motor
+        commands are only sent while the printer reports idle. Temperature and
+        Wi-Fi lines the module pushes on its own are left out of the reply.
+        """
+        text, code, needs_idle = validate_gcode(line)
+        async with self._lock:
+            try:
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(self.host, self.port),
+                    timeout=self._timeout,
+                )
+            except (OSError, TimeoutError) as err:
+                raise BluerConnectionError(
+                    f"Cannot connect to {self.host}:{self.port}: {err}"
+                ) from err
+            try:
+                if needs_idle:
+                    current = await self._reported_state(reader, writer)
+                    if current != STATE_IDLE:
+                        raise BluerCommandError(
+                            f"Cannot send {code}: printer state is "
+                            f"{current or 'unknown'}, expected {STATE_IDLE}"
+                        )
+                reply = await self._exchange(reader, writer, text, "ok", cap=5.0)
+            except OSError as err:
+                raise BluerConnectionError(
+                    f"Connection to {self.host}:{self.port} failed: {err}"
+                ) from err
+            finally:
+                writer.close()
+                with suppress(OSError, TimeoutError):
+                    await writer.wait_closed()
+        lines = [
+            ln.strip() for ln in reply.splitlines() if ln.strip() and not _NOISE_LINE.match(ln.strip())
+        ]
+        return "\n".join(lines)
 
     async def _reported_state(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter

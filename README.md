@@ -34,6 +34,9 @@ raw TCP socket (port 8080). This integration polls it over your LAN.
 - **Home all axes**, **Home X / Y / Z**, **Release motors**, **Fan on / off**,
   **Preheat PLA / PETG** (200/60 and 240/70 °C) and **Cool down** buttons, accepted
   only while the printer is idle
+- **Manual G-code** text entity, **disabled by default**: type one G-code or M-code
+  line and it is sent to the printer, with the reply shown in the `reply` attribute.
+  Safety checks apply (see below)
 - **Set bed target** and **Set nozzle target** number entities (limits 0-100 and 0-250 °C,
   enforced in the integration; each change is read back from the printer to confirm it)
 - Wi-Fi signal strength and display firmware name (diagnostic, disabled by default)
@@ -101,6 +104,7 @@ Give the printer a fixed IP (DHCP reservation) so the address does not change.
 | Home all axes / Release motors | Buttons. Send `G28` / `M84`. Only accepted while `M997` says `IDLE`. The printer sends no position back, so the integration cannot tell whether the move happened. Homing was checked by eye on a real printer; releasing the motors was sent and answered but its effect was not observed |
 | Home X / Y / Z, Fan on / off | Buttons. Send `G28 X`/`Y`/`Z`, `M106 S255`, `M107`. Only accepted while idle. **Not tried on a real printer yet**; the printer returns no fan or position data, so the integration cannot show their state |
 | Preheat PLA / PETG, Cool down | Buttons that set both heater targets (200/60, 240/70 and 0/0 °C), each read back from the printer. Only accepted while idle |
+| Manual G-code | Text entity, **disabled by default**. Sends one line (max 100 characters, a single G or M code with its parameters). Heater targets are limited to 0-100 °C bed and 0-250 °C nozzle and the fan to 0-255 even here. Blocked: `M997` (firmware update), `M500`, `M502` (settings), `M303` (PID autotune). G-codes and motor switches (`M17`, `M18`, `M84`) are only sent while the printer is idle. The printer returns data for few commands, so most replies are just `ok` |
 | Cancel print | Button, **disabled by default**. Sends `M26`, which ends the print for good (the printer switches the heaters off itself). Only works while printing or paused. Put it behind a confirmation on your dashboard (`tap_action: confirmation`) |
 | Heating up | On while the nozzle or bed is more than 3 °C below a target that is set |
 | Wi-Fi signal | dBm, diagnostic, disabled by default |

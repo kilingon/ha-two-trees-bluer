@@ -421,3 +421,30 @@ async def test_pause_button_rejected_when_idle(hass: HomeAssistant, fake_printer
         await hass.services.async_call(
             "button", "press", {"entity_id": button}, blocking=True
         )
+
+
+async def test_manual_gcode_entity(hass: HomeAssistant, fake_printer, monkeypatch) -> None:
+    """The text entity sends a valid line, keeps the reply and rejects bad lines."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    entry, coordinator, _ = await _setup(hass, fake_printer, monkeypatch)
+    registry = er.async_get(hass)
+    entity_id = _entity_id(hass, entry, "text", "manual_gcode")
+    assert entity_id is not None
+    # disabled by default: enable it like a user would, then reload
+    assert registry.async_get(entity_id).disabled_by is not None
+    registry.async_update_entity(entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    await hass.services.async_call(
+        "text", "set_value", {"entity_id": entity_id, "value": "m105"}, blocking=True
+    )
+    assert hass.states.get(entity_id).state == "M105"
+    assert "reply" in hass.states.get(entity_id).attributes
+
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "text", "set_value", {"entity_id": entity_id, "value": "M997"}, blocking=True
+        )
+    assert hass.states.get(entity_id).state == "M105"

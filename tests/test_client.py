@@ -684,3 +684,72 @@ class _StatefulIdle(_StatefulPrinter):
                 writer.write(b"ok\r\n")
             await writer.drain()
         writer.close()
+
+
+# --- manual G-code ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("line", "code", "needs_idle"),
+    [
+        ("m105", "M105", False),
+        ("  M106   S128 ", "M106", False),
+        ("M104 S200", "M104", False),
+        ("M140 S100", "M140", False),
+        ("G28 X", "G28", True),
+        ("G1 X10 F3000", "G1", True),
+        ("M84", "M84", True),
+        ('M117 "hello"', "M117", False),
+    ],
+)
+def test_validate_gcode_accepts(line, code, needs_idle):
+    text, got_code, got_idle = client_mod.validate_gcode(line)
+    assert (got_code, got_idle) == (code, needs_idle)
+    assert text == " ".join(line.upper().split())
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "", "   ", "HELLO", "G", "X10", "M997", "m997", "M500", "M502", "M303 S200",
+        "M104 S251", "M104 S-5", "M109 S300", "M140 S101", "M190 S500", "M106 S256",
+        "M105; M997", "M105\nM997", "M105\r\nG28", "M105 *12", "G" + "1" * 200,
+        "G28 $(reboot)", "M105|M997",
+    ],
+)
+def test_validate_gcode_rejects(line):
+    with pytest.raises(client_mod.BluerCommandError):
+        client_mod.validate_gcode(line)
+
+
+async def test_send_gcode_returns_reply_without_noise():
+    printer = _StatefulIdle()
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    reply = await client.async_send_gcode("m105")
+    server.close()
+    assert "M105" in printer.commands
+    assert "WIFI" not in reply and "T:" not in reply
+
+
+async def test_send_motion_gcode_needs_idle_but_other_codes_do_not():
+    printer = _PrintingPrinter(state="PRINTING")
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    with pytest.raises(client_mod.BluerCommandError):
+        await client.async_send_gcode("G28")
+    assert "G28" not in printer.commands
+    await client.async_send_gcode("M220 S100")  # not motion: allowed while printing
+    server.close()
+    assert "M220 S100" in printer.commands
+
+
+async def test_blocked_gcode_sends_nothing():
+    printer = _StatefulIdle()
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    for line in ("M997", "M104 S999", "G28; M997"):
+        with pytest.raises(client_mod.BluerCommandError):
+            await client.async_send_gcode(line)
+    server.close()
+    assert printer.commands == []
