@@ -324,6 +324,14 @@ _PRINT_COMMANDS: dict[str, tuple[str, tuple[str, ...], str]] = {
     # M26 stops the print for good; the printer also switches the heaters off.
     COMMAND_CANCEL: ("M26", (STATE_PRINTING, STATE_PAUSED), STATE_IDLE),
 }
+# Motion commands. The printer sends no position back, so the only check is that
+# it was idle beforehand, answered and still reports idle afterwards.
+COMMAND_HOME = "home"
+COMMAND_MOTORS_OFF = "motors_off"
+_MOTION_COMMANDS: dict[str, str] = {
+    COMMAND_HOME: "G28",  # verified on a real printer
+    COMMAND_MOTORS_OFF: "M84",  # sent and answered; the effect was not observed
+}
 CONFIRM_TIMEOUT = 20.0
 CONFIRM_INTERVAL = 2.0
 
@@ -476,6 +484,43 @@ class BluerClient:
         raise BluerCommandError(
             f"Sent {gcode} but the printer did not report {expected} in time"
         )
+
+    async def async_motion_command(self, command: str) -> None:
+        """Home all axes or release the motors. Only while the printer is idle."""
+        if command not in _MOTION_COMMANDS:
+            raise BluerCommandError(f"Unknown motion command {command!r}")
+        gcode = _MOTION_COMMANDS[command]
+
+        async with self._lock:
+            try:
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(self.host, self.port),
+                    timeout=self._timeout,
+                )
+            except (OSError, TimeoutError) as err:
+                raise BluerConnectionError(
+                    f"Cannot connect to {self.host}:{self.port}: {err}"
+                ) from err
+            try:
+                current = await self._reported_state(reader, writer)
+                if current != STATE_IDLE:
+                    raise BluerCommandError(
+                        f"Cannot {command}: printer state is {current or 'unknown'}, "
+                        f"expected {STATE_IDLE}"
+                    )
+                await self._exchange(reader, writer, gcode, "ok")
+                if await self._reported_state(reader, writer) != STATE_IDLE:
+                    raise BluerCommandError(
+                        f"Sent {gcode} but the printer no longer reports idle"
+                    )
+            except OSError as err:
+                raise BluerConnectionError(
+                    f"Connection to {self.host}:{self.port} failed: {err}"
+                ) from err
+            finally:
+                writer.close()
+                with suppress(OSError, TimeoutError):
+                    await writer.wait_closed()
 
     async def _reported_state(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter

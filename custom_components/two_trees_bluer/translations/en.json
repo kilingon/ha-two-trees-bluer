@@ -26,7 +26,9 @@
     "button": {
       "pause_print": { "name": "Pause print" },
       "resume_print": { "name": "Resume print" },
-      "cancel_print": { "name": "Cancel print" }
+      "cancel_print": { "name": "Cancel print" },
+      "home_all": { "name": "Home all axes" },
+      "motors_off": { "name": "Release motors" }
     },
     "event": {
       "print_event": {

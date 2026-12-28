@@ -570,3 +570,38 @@ def printer_cancel_to_idle(printer):
         await original(_Spy(reader), writer)
 
     printer.handle = handle
+
+
+# --- motion (home / motors off) ---------------------------------------------
+
+
+@pytest.mark.parametrize(("command", "gcode"), [("home", "G28"), ("motors_off", "M84")])
+async def test_motion_command_sent_when_idle(command, gcode):
+    printer = _PrintingPrinter(state="IDLE")
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    await client.async_motion_command(command)
+    server.close()
+    assert gcode in printer.commands
+
+
+@pytest.mark.parametrize("state", ["PRINTING", "PAUSE"])
+@pytest.mark.parametrize("command", ["home", "motors_off"])
+async def test_motion_command_refused_unless_idle(state, command):
+    printer = _PrintingPrinter(state=state)
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    with pytest.raises(client_mod.BluerCommandError):
+        await client.async_motion_command(command)
+    server.close()
+    assert "G28" not in printer.commands and "M84" not in printer.commands
+
+
+async def test_unknown_motion_command_sends_nothing():
+    printer = _PrintingPrinter(state="IDLE")
+    server, port = await _serve(printer)
+    client = client_mod.BluerClient("127.0.0.1", port)
+    with pytest.raises(client_mod.BluerCommandError):
+        await client.async_motion_command("G0 Z-50")
+    server.close()
+    assert printer.commands == []

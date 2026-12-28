@@ -31,6 +31,8 @@ raw TCP socket (port 8080). This integration polls it over your LAN.
 - **Pause print**, **Resume print** and **Cancel print** buttons (refused unless the
   printer reports a matching state, and confirmed against the printer's own state).
   Cancel is disabled by default; enable it in the entity settings
+- **Home all axes** and **Release motors** buttons, accepted only while the printer
+  is idle
 - **Set bed target** and **Set nozzle target** number entities (limits 0-70 and 0-250 °C,
   enforced in the integration; each change is read back from the printer to confirm it)
 - Wi-Fi signal strength and display firmware name (diagnostic, disabled by default)
@@ -39,8 +41,9 @@ raw TCP socket (port 8080). This integration polls it over your LAN.
 
 Polling only sends query commands. The one thing it can change is the **heater
 targets** (the number entities) and pause, resume or cancel a running print, and
-only when you press or set them. It never moves the printer or starts a print.
-Pause, resume and cancel were all verified on a real print.
+home the axes or release the motors, and only when you press or set them. It
+never starts a print. Pause, resume, cancel and homing were verified on a real
+printer.
 
 ## Requirements
 
@@ -94,6 +97,7 @@ Give the printer a fixed IP (DHCP reservation) so the address does not change.
 | Printing | On while printing, off when idle or paused |
 | Set bed target / Set nozzle target | Number entities. Send `M140` / `M104` and confirm with `M105`. Maximum 70 °C bed, 250 °C nozzle |
 | Pause print / Resume print | Buttons. Send `M25` / `M24` and wait up to 20 s for `M997` to report `PAUSE` / `PRINTING` |
+| Home all axes / Release motors | Buttons. Send `G28` / `M84`. Only accepted while `M997` says `IDLE`. The printer sends no position back, so the integration cannot tell whether the move happened. Homing was checked by eye on a real printer; releasing the motors was sent and answered but its effect was not observed |
 | Cancel print | Button, **disabled by default**. Sends `M26`, which ends the print for good (the printer switches the heaters off itself). Only works while printing or paused. Put it behind a confirmation on your dashboard (`tap_action: confirmation`) |
 | Heating up | On while the nozzle or bed is more than 3 °C below a target that is set |
 | Wi-Fi signal | dBm, diagnostic, disabled by default |

@@ -1,4 +1,4 @@
-"""Pause, resume and cancel buttons for Two Trees Bluer v3."""
+"""Print control and motion buttons for Two Trees Bluer v3."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .client import (
     COMMAND_CANCEL,
+    COMMAND_HOME,
+    COMMAND_MOTORS_OFF,
     COMMAND_PAUSE,
     COMMAND_RESUME,
     BluerCommandError,
@@ -25,6 +27,7 @@ class BluerButtonDescription(ButtonEntityDescription):
     """Describe a print control button."""
 
     command: str
+    motion: bool = False
 
 
 BUTTONS: tuple[BluerButtonDescription, ...] = (
@@ -40,6 +43,16 @@ BUTTONS: tuple[BluerButtonDescription, ...] = (
         translation_key="cancel_print",
         command=COMMAND_CANCEL,
         entity_registry_enabled_default=False,
+    ),
+    # Move the machine, so they only work while it is idle.
+    BluerButtonDescription(
+        key="home_all", translation_key="home_all", command=COMMAND_HOME, motion=True
+    ),
+    BluerButtonDescription(
+        key="motors_off",
+        translation_key="motors_off",
+        command=COMMAND_MOTORS_OFF,
+        motion=True,
     ),
 )
 
@@ -69,9 +82,11 @@ class BluerButton(BluerEntity, ButtonEntity):
     async def async_press(self) -> None:
         """Send the command and wait for the printer to confirm."""
         try:
-            await self.coordinator.client.async_print_command(
-                self.entity_description.command
-            )
+            client = self.coordinator.client
+            if self.entity_description.motion:
+                await client.async_motion_command(self.entity_description.command)
+            else:
+                await client.async_print_command(self.entity_description.command)
         except (BluerCommandError, BluerConnectionError) as err:
             raise HomeAssistantError(str(err)) from err
         await self.coordinator.async_request_refresh()
